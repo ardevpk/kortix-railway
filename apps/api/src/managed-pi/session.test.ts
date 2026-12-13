@@ -9,10 +9,15 @@ describe('managed_pi error mapping', () => {
     expect(() => upstreamError(error)).toThrow(error);
   });
 
-  test('preserves the provider status and error code', () => {
-    expect(upstreamError(new ManagedPiHttpError(404, 'not_found', 'Session not found'))).toEqual({
-      status: 404,
-      body: { error: 'Session not found', code: 'not_found' },
+  test.each([
+    [404, 'not_found', 404],
+    [429, 'rate_limited', 429],
+    [503, 'session_not_ready', 502],
+    [400, null, 400],
+  ])('maps provider status %i and code %s to %i', (status, code, expectedStatus) => {
+    expect(upstreamError(new ManagedPiHttpError(status, code, 'Synthetic provider failure'))).toEqual({
+      status: expectedStatus,
+      body: { error: 'Synthetic provider failure', code: code ?? 'managed_pi_error' },
     });
   });
 });
