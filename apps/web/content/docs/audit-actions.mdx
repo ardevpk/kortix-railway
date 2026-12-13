@@ -742,16 +742,16 @@ One table per domain. The route column shows the method and route template. `any
 
 | Action | Title | Route |
 | --- | --- | --- |
-| `managed_pi.agent.list` | Listed Managed PI runtime agents | `GET /internal/managed-pi/:externalId/kortix/runtime/agents` |
-| `managed_pi.event.stream` | Streamed Managed PI runtime events | `GET /internal/managed-pi/:externalId/kortix/runtime/events` |
-| `managed_pi.health.read` | Checked Managed PI session health | `GET /internal/managed-pi/:externalId/kortix/health` |
-| `managed_pi.log.read` | Read the Managed PI session log | `GET /internal/managed-pi/:externalId/kortix/runtime/log` |
-| `managed_pi.message.read` | Read a Managed PI session message | `GET /internal/managed-pi/:externalId/kortix/runtime/log/messages/:messageId` |
-| `managed_pi.pending.read` | Read Managed PI runtime pending state | `GET /internal/managed-pi/:externalId/kortix/runtime/pending` |
-| `managed_pi.prompt.submit` | Submitted a Managed PI session prompt | `POST /internal/managed-pi/:externalId/kortix/runtime/sessions/:root/prompt` |
-| `managed_pi.request.unsupported` | Requested an unsupported Managed PI operation | `/internal/managed-pi/:externalId/*`, any method |
-| `managed_pi.runtime.abort` | Interrupted a Managed PI runtime | `POST /internal/managed-pi/:externalId/kortix/abort` |
-| `managed_pi.session.abort` | Interrupted a Managed PI session turn | `POST /internal/managed-pi/:externalId/kortix/runtime/sessions/:root/abort` |
+| `managed_pi.internal.agent.list` | Listed Managed PI session agents | `GET /internal/managed-pi/:externalId/kortix/runtime/agents` |
+| `managed_pi.internal.event.stream` | Streamed Managed PI session events | `GET /internal/managed-pi/:externalId/kortix/runtime/events` |
+| `managed_pi.internal.health.read` | Read Managed PI session health | `GET /internal/managed-pi/:externalId/kortix/health` |
+| `managed_pi.internal.log.message.read` | Read a Managed PI session message | `GET /internal/managed-pi/:externalId/kortix/runtime/log/messages/:messageId` |
+| `managed_pi.internal.log.read` | Read the Managed PI session log | `GET /internal/managed-pi/:externalId/kortix/runtime/log` |
+| `managed_pi.internal.prompt.send` | Prompted a Managed PI session | `POST /internal/managed-pi/:externalId/kortix/runtime/sessions/:root/prompt` |
+| `managed_pi.internal.session.abort` | Stopped a Managed PI session | `POST /internal/managed-pi/:externalId/kortix/abort` |
+| `managed_pi.internal.status.read` | Read Managed PI session status | `GET /internal/managed-pi/:externalId/kortix/runtime/pending` |
+| `managed_pi.internal.turn.abort` | Stopped a Managed PI turn | `POST /internal/managed-pi/:externalId/kortix/runtime/sessions/:root/abort` |
+| `managed_pi.internal.unsupported` | Answered an unsupported Managed PI runtime call | `/internal/managed-pi/:externalId/*`, any method |
 
 ### `marketplace.`
 

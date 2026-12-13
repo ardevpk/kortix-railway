@@ -13826,7 +13826,7 @@
     "operation_id": "connectors.agent_access.set",
     "action": "project.agent.write",
     "exposure": "human",
-    "summary": "Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml",
+    "summary": "Set the accounts an agent runs a connector as, each with its rule set; the accounts the caller does not see stay",
     "tags": [
       "connector"
     ]
