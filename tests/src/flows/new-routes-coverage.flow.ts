@@ -658,9 +658,9 @@ flow(
         const response = await ctx.client.as(ctx.P.ANON).request(
           method === 'ALL' ? 'GET' : method,
           `${MANAGED_PI_INGRESS}${path === '/*' ? '/kortix/unsupported' : path}`,
-          { params: { externalId: 'synthetic-session', root: 'synthetic-session', messageId: 'msg_synthetic' } },
+          { params: { externalId: 'synthetic-session', root: 'distinct-root', messageId: 'msg_synthetic' } },
         );
-        response.status(401);
+        response.status(401).body().has('$.code', 'unauthorized');
       });
     }
   },
