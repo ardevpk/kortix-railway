@@ -1,5 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { admittedIds, forgetSession, idsOf, isKortixMessageId, rememberId } from './session';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { ManagedPiHttpError } from '../platform/providers/managed-pi/client';
+import { admittedIds, forgetSession, idsOf, isKortixMessageId, rememberId, upstreamError } from './session';
+
+describe('managed_pi error mapping', () => {
+  test('lets the global handler answer a database failure', () => {
+    const error = new DrizzleQueryError('select $1', ['synthetic'], new Error('test failure'));
+    expect(() => upstreamError(error)).toThrow(error);
+  });
+
+  test('preserves the provider status and error code', () => {
+    expect(upstreamError(new ManagedPiHttpError(404, 'not_found', 'Session not found'))).toEqual({
+      status: 404,
+      body: { error: 'Session not found', code: 'not_found' },
+    });
+  });
+});
 
 describe('managed_pi prompt ids', () => {
   test('only an id-shaped message_id is kept', () => {

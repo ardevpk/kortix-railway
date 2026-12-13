@@ -24,6 +24,7 @@ import {
   RUNTIME_TURNS_CAPABILITY,
 } from '@kortix/api-contract/runtime-relay';
 import { logger } from '../lib/logger';
+import { rethrowDatabaseError } from '../shared/database-errors';
 import { KORTIX_SERVICE_CALL_HEADER } from '../shared/kortix-user-context';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
 import { admittedIds, idsOf, isKortixMessageId, logPage, managedPiServiceKey, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
@@ -66,6 +67,7 @@ export function registerManagedPiRoutes(): void {
     try {
       s = await managedPiJson<ManagedPiSession>(sessionPath(id));
     } catch (err) {
+      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
@@ -100,6 +102,7 @@ export function registerManagedPiRoutes(): void {
       const s = await managedPiJson<ManagedPiSession>(sessionPath(id));
       return c.json({ statuses: { [id]: s.status === 'running' ? 'busy' : 'idle' }, permissions: [], questions: [] });
     } catch (err) {
+      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
@@ -133,6 +136,7 @@ export function registerManagedPiRoutes(): void {
       if (seq && kortixId) rememberId(id, managedPiMessageId(seq), kortixId);
       return c.json({ message_id: kortixId }, 202);
     } catch (err) {
+      rethrowDatabaseError(err);
       // Platinum is waking or building the session's sandbox: not ready yet, the caller retries.
       if (err instanceof ManagedPiHttpError && (err.code === 'session_busy' || err.code === 'session_not_ready' || err.status === 503)) {
         c.header('X-Kortix-Boot-Phase', 'managed_pi_waking');
@@ -191,6 +195,7 @@ export function registerManagedPiRoutes(): void {
       const s = await managedPiJson<ManagedPiSession>(sessionPath(id));
       return c.json(await logPage(id, { beforeSeq: seqParam(c.req.query('before_seq')), afterSeq: seqParam(c.req.query('after_seq')), limit }, s));
     } catch (err) {
+      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
@@ -205,6 +210,7 @@ export function registerManagedPiRoutes(): void {
       const hit = page.data.find((m) => m.id === wanted || ids.get(m.id) === wanted);
       return hit ? c.json(toSessionLogMessage(hit, id, ids)) : c.json({ error: 'unknown message' }, 404);
     } catch (err) {
+      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
@@ -220,6 +226,7 @@ export function registerManagedPiRoutes(): void {
     try {
       s = await managedPiJson<ManagedPiSession>(sessionPath(id));
     } catch (err) {
+      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
