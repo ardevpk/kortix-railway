@@ -29,7 +29,9 @@ import {
   isUsableIntrinsicSize,
 } from '../../../files/viewer';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
-import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
+import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
+import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
@@ -340,6 +342,8 @@ export function FilePreview({
   // again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  // A computer that does not run while /workspace is its Workspace Volume: previews read the volume's bytes and save in place.
+  const fromVolume = useWorkspaceVolumeSource(useServerHealth().parked, { whileRunning: true }) === 'volume';
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
@@ -419,7 +423,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={fromVolume ? volumeFileSource : editWorkbook ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}

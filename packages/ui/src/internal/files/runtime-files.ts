@@ -6,7 +6,6 @@
  * download helpers (DOM + JSZip), which consume the SDK's data ops.
  */
 import {
-  blobToFileContent,
   readSessionDriveBlob,
   readSessionDriveContent,
   sessionDriveFileFor,
@@ -20,9 +19,12 @@ import {
   makeVolumeFolder,
   moveVolumeFile,
   readVolumeBlob,
+  readVolumeContent,
+  saveVolumeFile,
   uploadVolumeFile,
   volumeForRead,
   volumeForWrite,
+  WorkspaceVolumeBusyError,
   writeVolumeFile,
 } from './session-workspace-volume';
 import {
@@ -30,7 +32,6 @@ import {
   copyFile as copySandboxFile,
   createFile as createSandboxFile,
   deleteFile as deleteSandboxFile,
-  type FileContent,
   FileExistsError,
   type FileNode,
   isInternalLocalhostUrl,
@@ -49,6 +50,7 @@ import {
 } from '@kortix/sdk';
 import { getActiveStaticFilePreviewUrl } from '@kortix/sdk/react';
 import { readRuntimeFileWithRetry } from './runtime-file-read';
+import type { FileContent } from './types';
 
 // Data operations — single source of truth in the SDK. Aliased to the names the
 // file panel components already import.
@@ -79,15 +81,25 @@ export type { UploadResult } from '@kortix/sdk';
 /** The largest file one volume write carries (the API's request cap); a larger one goes through the box. */
 const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
 
-/** `write` through the volume, or `box` when the volume is not for it now (the computer runs, or started meanwhile). */
+/**
+ * `write` through the volume while the computer does not run, `box` while it
+ * runs. A stopped computer whose volume takes no writes yet refuses
+ * ({@link WorkspaceVolumeBusyError}): a write through the box would wake it.
+ * A volume write the API refuses because the computer started meanwhile goes
+ * through the box; one it refuses for any other state refuses the same way.
+ * `write` null: the volume cannot carry this write (too large), so the box.
+ */
 async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: () => Promise<T>): Promise<T> {
-  const volume = write ? await volumeForWrite(path) : null;
-  if (!volume || !write) return box();
+  if (!write) return box();
+  const target = await volumeForWrite(path);
+  if (target === 'box') return box();
+  if (target === 'busy') throw new WorkspaceVolumeBusyError();
   try {
-    return await write(volume);
+    return await write(target);
   } catch (error) {
-    if (computerStarted(error)) return box();
-    throw error;
+    if (!computerStarted(error)) throw error;
+    if ((await volumeForWrite(path)) === 'box') return box();
+    throw new WorkspaceVolumeBusyError();
   }
 }
 
@@ -118,7 +130,7 @@ export async function listFiles(dirPath: string, baseUrl?: string): Promise<File
 export async function readFile(filePath: string, baseUrl?: string): Promise<FileContent> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
   if (drive) return readSessionDriveContent(drive);
-  return readVia(filePath, baseUrl, async (v) => blobToFileContent(await readVolumeBlob(v, filePath)), () => readSandboxFile(filePath, baseUrl));
+  return readVia(filePath, baseUrl, (v) => readVolumeContent(v, filePath), () => readSandboxFile(filePath, baseUrl));
 }
 
 /** Read a file as a Blob. `signal` aborts the download. */
@@ -134,7 +146,11 @@ export async function uploadFile(file: File | Blob, targetPath?: string, filenam
   const name = filename || (file instanceof File ? file.name : '');
   const viaVolume = name && file.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const landed = await uploadVolumeFile(v, dir, name, file);
-    options?.onProgress?.({ loadedBytes: file.size, totalBytes: file.size });
+    try {
+      options?.onProgress?.({ loadedBytes: file.size, totalBytes: file.size });
+    } catch {
+      // A host's progress callback never turns a landed upload into a failure (the SDK's rule).
+    }
     return [landed];
   } : null;
   return viaVolumeOrBox(dir, viaVolume, () => uploadSandboxFile(file, targetPath, filename, options));
@@ -145,6 +161,20 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
   const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const written = await writeVolumeFile(v, filePath, content, true);
     return { path: written.path, bytes: written.size };
+  } : null;
+  return viaVolumeOrBox(filePath, viaVolume, () => writeSandboxFile(filePath, content));
+}
+
+/**
+ * Save an edit over the exact `filePath`. Through the volume, only while the
+ * file is still at `revision` (the version it was read at): a file changed
+ * since answers 409 `file_changed` and nothing is overwritten. Through the box
+ * as `writeFile` does.
+ */
+export async function saveFile(filePath: string, content: Blob | File, revision?: string): Promise<WriteFileResult> {
+  const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
+    const saved = await saveVolumeFile(v, filePath, content, revision);
+    return { path: saved.path, bytes: saved.size };
   } : null;
   return viaVolumeOrBox(filePath, viaVolume, () => writeSandboxFile(filePath, content));
 }

@@ -165,16 +165,16 @@ test('box parked, the listing pending: no edit offered; the listing names git: e
   expect(offers.at(-1)).toEqual({ source: 'project-ref', editable: true, save: 'function' });
 });
 
-test('box parked in a session whose /workspace is its Workspace Volume: no Git listing, the workspace source stays and is not idle', async () => {
+test('box parked in a session whose /workspace is its Workspace Volume: no Git listing, the volume source (editable, bytes only) and not idle', async () => {
   useRuntimeConnectionStore.setState({ status: 'connected', healthy: true, parked: false });
   workspaceVolume = { box: 'stopped', writable: true };
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(qk.project.summary('p1'), { project_id: 'p1', default_branch: 'main', experimental: { config_volume: true } });
-  const seen: Array<{ source: string; parked: boolean }> = [];
+  const seen: Array<{ source: string; parked: boolean; editable?: boolean; bytesOnly?: boolean; save: string }> = [];
   function Probe() {
     const source = sandboxExplorerSource.useFileViewerSource();
     const parked = sandboxExplorerSource.useReadinessParked?.() ?? false;
-    seen.push({ source: source.id, parked });
+    seen.push({ source: source.id, parked, editable: source.editablePreview, bytesOnly: source.bytesOnly, save: typeof source.save });
     return null;
   }
   await act(async () => {
@@ -190,12 +190,15 @@ test('box parked in a session whose /workspace is its Workspace Volume: no Git l
     );
   });
   await settle();
+  // A stop the page did not make (the idle reaper, another tab): `parked` is still false, and the volume's answer decides.
+  expect(seen.at(-1)).toMatchObject({ source: 'sandbox-workspace-volume', editable: true, bytesOnly: true });
   await act(async () => {
     useRuntimeConnectionStore.setState({ parked: true });
   });
   await settle();
   expect(listingRefs()).toEqual([]);
-  expect(seen.at(-1)).toEqual({ source: 'sandbox-workspace', parked: false });
+  // Edited in place and previewed from the volume's bytes, never the stopped box's preview server.
+  expect(seen.at(-1)).toEqual({ source: 'sandbox-workspace-volume', parked: false, editable: true, bytesOnly: true, save: 'function' });
 });
 
 test('box parked in a session without a Workspace Volume: the Git mirror, as before', async () => {

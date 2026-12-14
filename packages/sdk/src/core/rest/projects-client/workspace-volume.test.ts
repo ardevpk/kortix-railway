@@ -14,14 +14,15 @@ import {
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 let calls: Call[] = [];
-let next: { status: number; body: BodyInit } = { status: 200, body: '{}' };
-const respond = (status: number, body: unknown) => (next = { status, body: typeof body === 'string' ? body : JSON.stringify(body) });
+let next: { status: number; body: BodyInit; headers?: Record<string, string> } = { status: 200, body: '{}' };
+const respond = (status: number, body: unknown, headers?: Record<string, string>) =>
+  (next = { status, body: typeof body === 'string' ? body : JSON.stringify(body), ...(headers ? { headers } : {}) });
 
 const fakeFetch = async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((v, k) => (headers[k] = v));
   calls.push({ url: String(input), method: init.method ?? 'GET', headers, body: init.body });
-  return new Response(next.body, { status: next.status });
+  return new Response(next.body, { status: next.status, headers: next.headers });
 };
 const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(fakeFetch, { preconnect: fetch.preconnect }));
 beforeEach(() => {
@@ -50,8 +51,9 @@ test('reads the volume identity and lists a folder by its box path, with the bea
 });
 
 test('reads bytes and writes bytes with overwrite and If-Match', async () => {
-  respond(200, 'hello');
-  expect(await (await readWorkspaceVolumeFile(P, S, '/workspace/x.txt')).text()).toBe('hello');
+  respond(200, 'hello', { etag: '"v1"' });
+  const read = await readWorkspaceVolumeFile(P, S, '/workspace/x.txt');
+  expect([await read.blob.text(), read.version]).toEqual(['hello', '"v1"']);
   expect(last().url).toBe(`${base}/files/content?path=%2Fworkspace%2Fx.txt`);
 
   respond(200, { path: '/workspace/x.txt', size: 3, version: 'v2' });

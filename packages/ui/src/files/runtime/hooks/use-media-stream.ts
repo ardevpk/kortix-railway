@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-retry';
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
-import { useParkedWorkspaceSource } from '../../../internal/files/session-workspace-volume';
+import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
 import type { MediaStreamResult } from '../../viewer/file-source';
 import { useServerHealth } from './use-server-health';
 
@@ -44,16 +44,16 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  * `kortix-attachment://` copy, a drive file (the drive API serves it), no bound
  * computer, a first revision read that failed for another reason (a missing
  * file), a later one that found the file gone, after the stream failed once
- * (an API the cookie does not reach), and a parked computer whose /workspace is
- * its Workspace Volume: the box would answer 503 until woken, and the Blob read
- * reads the volume without waking it (no ranged route serves the volume to a
- * media element yet).
+ * (an API the cookie does not reach), and a computer that does not run while
+ * /workspace is its Workspace Volume: the box would answer 503 until woken, and
+ * the Blob read reads the volume without waking it (no ranged route serves the
+ * volume to a media element yet).
  * The Blob read owns the retry and error states of those.
  */
 export function useMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
   const { parked } = useServerHealth();
-  const fromVolume = useParkedWorkspaceSource(parked) === 'volume';
+  const fromVolume = useWorkspaceVolumeSource(parked) === 'volume';
   const [failed, setFailed] = useState<string | null>(null);
   const address =
     filePath && serverUrl && !fromVolume && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath)

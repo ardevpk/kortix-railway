@@ -20,7 +20,11 @@ let boxNotReady = false;
 const realSdk = await import('@kortix/sdk');
 const { ApiError, WORKSPACE_VOLUME_MOUNTED_CODE } = realSdk;
 const volumeWrite = async (op: string) => {
-  if (refuseWritesAsStarted) throw new ApiError('started', { status: 409, code: WORKSPACE_VOLUME_MOUNTED_CODE });
+  if (refuseWritesAsStarted) {
+    // The computer started between the state read and the write.
+    volume = { box: 'running', writable: false };
+    throw new ApiError('started', { status: 409, code: WORKSPACE_VOLUME_MOUNTED_CODE });
+  }
   volumeCalls.push(op);
 };
 mock.module('@kortix/sdk', () => ({
@@ -35,11 +39,11 @@ mock.module('@kortix/sdk', () => ({
   },
   readWorkspaceVolumeFile: async (_p: string, _s: string, path: string) => {
     volumeCalls.push(`read ${path}`);
-    return new Blob(['hi'], { type: 'application/octet-stream' });
+    return { blob: new Blob(['hi'], { type: 'application/octet-stream' }), version: '"v1"' };
   },
-  writeWorkspaceVolumeFile: async (_p: string, _s: string, path: string, body: Blob, options: { overwrite?: boolean }) => {
+  writeWorkspaceVolumeFile: async (_p: string, _s: string, path: string, body: Blob, options: { overwrite?: boolean; ifMatch?: string }) => {
     if (options.overwrite === false && taken.has(path)) throw new ApiError('taken', { status: 409 });
-    await volumeWrite(`write ${path} overwrite=${options.overwrite}`);
+    await volumeWrite(`write ${path} overwrite=${options.overwrite}${options.ifMatch ? ` if-match=${options.ifMatch}` : ''}`);
     return { path, size: body.size };
   },
   makeWorkspaceVolumeFolder: async (_p: string, _s: string, path: string) => volumeWrite(`mkdir ${path}`),
@@ -62,7 +66,7 @@ mock.module('@kortix/sdk', () => ({
 }));
 
 const { setSessionDriveFilesScope } = await import('./session-drive-files');
-const { ownerVolumeForRead } = await import('./session-workspace-volume');
+const { ownerVolumeForRead, WorkspaceVolumeBusyError } = await import('./session-workspace-volume');
 const files = await import('./runtime-files');
 
 let undo: (() => void) | null = null;
@@ -99,7 +103,7 @@ describe('session workspace volume routing', () => {
     openSession({ box: 'stopped', writable: true });
     const { listed, content, uploaded } = await everyOperation();
     expect(listed).toEqual([{ name: 'a.txt', path: '/workspace/a.txt', absolute: '/workspace/a.txt', type: 'file', ignored: false }]);
-    expect(content).toEqual({ type: 'text', content: 'hi' });
+    expect(content).toEqual({ type: 'text', content: 'hi', revision: '"v1"' });
     expect(uploaded).toEqual([{ path: '/workspace/in/up.txt', size: 1 }]);
     expect(volumeCalls).toEqual([
       'list /workspace',
@@ -132,12 +136,27 @@ describe('session workspace volume routing', () => {
     ]);
   });
 
-  test('a stopped computer whose volume takes no writes now: reads from the volume, writes through the box', async () => {
+  test('a stopped computer whose volume takes no writes yet: reads from the volume, a write is refused and never reaches (wakes) the box', async () => {
     openSession({ box: 'stopped', writable: false });
     await files.listFiles('/workspace');
-    await files.mkdirFile('/workspace/dir');
+    await expect(files.mkdirFile('/workspace/dir')).rejects.toMatchObject({ code: 'workspace_volume_busy', status: 409 });
+    await expect(files.uploadFile(new File(['x'], 'up.txt'), '/workspace')).rejects.toBeInstanceOf(WorkspaceVolumeBusyError);
     expect(volumeCalls).toEqual(['list /workspace']);
-    expect(boxCalls).toEqual(['mkdir /workspace/dir']);
+    expect(boxCalls).toEqual([]);
+  });
+
+  test('a save lands on the exact path, only on the version it was read at; a host progress callback that throws never fails a landed upload', async () => {
+    openSession({ box: 'stopped', writable: true });
+    const read = await files.readFile('/workspace/notes.md');
+    await files.saveFile('/workspace/notes.md', new Blob(['edited']), read.revision);
+    const landed = await files.uploadFile(new File(['x'], 'up.txt'), '/workspace', undefined, {
+      onProgress: () => {
+        throw new Error('host render failed');
+      },
+    });
+    expect(landed).toEqual([{ path: '/workspace/up.txt', size: 1 }]);
+    expect(volumeCalls).toEqual(['read /workspace/notes.md', 'write /workspace/notes.md overwrite=true if-match="v1"', 'write /workspace/up.txt overwrite=false']);
+    expect(boxCalls).toEqual([]);
   });
 
   test('a computer that started between the check and the write: the write goes through the box', async () => {

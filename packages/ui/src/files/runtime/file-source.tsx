@@ -1,7 +1,7 @@
 'use client';
 
 import type { FileSource } from '../viewer';
-import { downloadFile, uploadFile } from '../../internal/files/runtime-files';
+import { downloadFile, saveFile, uploadFile } from '../../internal/files/runtime-files';
 import { useFileContent } from './hooks';
 import { useBinaryBlob } from './hooks/use-binary-blob';
 import { useMediaStream } from './hooks/use-media-stream';
@@ -26,4 +26,19 @@ export const workspaceFileSource: FileSource = {
   useRefresh: useFileRefresh,
   useSharedImage: useViewerImage,
   useMediaStream,
+};
+
+/**
+ * The same workspace while its computer is parked and its /workspace is its
+ * Workspace Volume: the file client reads and writes the volume, so the viewer
+ * edits in place (a save lands on the exact path, only on the version read) and
+ * every previewer reads these bytes instead of the box's preview server
+ * (`bytesOnly`). Its own id: a swap remounts the viewer.
+ */
+export const volumeFileSource: FileSource = {
+  ...workspaceFileSource,
+  id: 'sandbox-workspace-volume',
+  bytesOnly: true,
+  editablePreview: true,
+  save: (filePath, file, revision) => saveFile(filePath, file, revision),
 };

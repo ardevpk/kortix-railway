@@ -25,9 +25,10 @@
  *   `side` commit on the one before (`base_id`); the merge job lands a mount's
  *   newest one on the head, leaves the older ones it supersedes, and never
  *   merges one that changes nothing (a stop after no change), whose base then
- *   holds the box's writes. A commit whose files equal the head's landed too:
- *   a box that caught up with the API's writes commits them back, and nothing
- *   merges (measured: an empty diff from the head, no merge, an empty queue).
+ *   holds the box's writes. A commit whose files equal the head's at the
+ *   time it was made landed too: a box that caught up with the API's writes
+ *   commits them back, and nothing merges (measured: an empty diff from the
+ *   head, no merge, an empty queue). Later API writes move the head past it.
  *   The last one merges about a second after the stop (measured: the mount
  *   parked at 1.9 s, the merge landed at 2.5 s); a write in that window made
  *   Platinum keep both versions, the box's as a `(conflict …)` copy.
@@ -109,15 +110,16 @@ const RECENT_COMMITS = 20;
 /**
  * Whether a write may go to the volume (the header's conditions), from the box
  * state, the volume, its mounts and its newest commits (box commits included).
- * Answers `true`, `false`, or the newest commits that did not land, whose
- * files the caller compares with the head's ({@link sameAsHead}) to decide.
+ * Answers `true`, `false`, or the newest commits that did not land, each with
+ * the head commit of its time (the newest on the head made before it), whose
+ * files the caller compares ({@link sameFiles}) to decide.
  */
 function workspaceVolumeWritable(
   box: WorkspaceBoxState,
   info: { sync_mode?: string; live_mounts?: number },
   mounts: Pick<VolumeMount, 'unsaved' | 'lastCommitId'>[],
-  recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from' | 'base_id' | 'stats'>[],
-): boolean | string[] {
+  recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from' | 'base_id' | 'stats' | 'created_at'>[],
+): boolean | Array<{ commit: string; headThen: string | null }> {
   if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
   if (box !== 'none' && info.sync_mode !== 'drive') return false;
   if (mounts.some((m) => m.unsaved)) return false;
@@ -134,13 +136,20 @@ function workspaceVolumeWritable(
     return id ?? null;
   };
   const pending = mounts.map((m) => unlanded(m.lastCommitId)).filter((id): id is string => id !== null);
-  return pending.length === 0 || pending;
+  if (pending.length === 0) return true;
+  /** The head when `id` was made: the newest commit on the head made before it, among `recent`. */
+  const headThen = (id: string): string | null => {
+    const made = byId.get(id)?.created_at ?? '';
+    const before = recent.filter((c) => c.on_head && c.created_at <= made).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    return before[0]?.id ?? null;
+  };
+  return pending.map((commit) => ({ commit, headThen: headThen(commit) }));
 }
 
-/** True when the commit's files equal the head's: nothing between them. */
-async function sameAsHead(at: DriveVolume, head: string | null | undefined, commitId: string): Promise<boolean> {
-  if (!head) return false;
-  for await (const _change of volumeChangesBetween(at, head, commitId, { signal: AbortSignal.timeout(15_000), maxPages: 1 })) return false;
+/** True when two commits hold the same files: nothing between them. */
+async function sameFiles(at: DriveVolume, from: string | null, to: string): Promise<boolean> {
+  if (!from) return false;
+  for await (const _change of volumeChangesBetween(at, from, to, { signal: AbortSignal.timeout(15_000), maxPages: 1 })) return false;
   return true;
 }
 
@@ -173,7 +182,7 @@ async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise
   const [info, mounts, recent] = await Promise.all([getDriveVolume(at), listVolumeMounts(at), listVolumeCommits(at, RECENT_COMMITS, { includeSide: true, signal: AbortSignal.timeout(15_000) })]);
   const verdict = workspaceVolumeWritable(box, info, mounts, recent);
   if (typeof verdict === 'boolean') return { box, writable: verdict };
-  const same = await Promise.all(verdict.map((id) => sameAsHead(at, info.head_commit_id, id)));
+  const same = await Promise.all(verdict.map(({ commit, headThen }) => sameFiles(at, headThen, commit)));
   return { box, writable: same.every(Boolean) };
 }
 

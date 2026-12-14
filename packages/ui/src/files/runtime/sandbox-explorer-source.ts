@@ -4,8 +4,8 @@ import type { FileExplorerSource } from '../project/explorer-source';
 import { useProjectFileSource as useMirrorFileSource } from '../project/file-source';
 import { useFileList as useMirrorFileList } from '../project/hooks/use-file-list';
 import { downloadFile } from '../../internal/files/runtime-files';
-import { useParkedWorkspaceSource } from '../../internal/files/session-workspace-volume';
-import { workspaceFileSource } from './file-source';
+import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
+import { volumeFileSource, workspaceFileSource } from './file-source';
 import { useFileEventInvalidation, useFileSearch, useGitStatus, useServerHealth } from './hooks';
 import { useDirectoryDownload } from './hooks/use-directory-download';
 import { useFileCommitDiff, useFileHistory } from './hooks/use-file-history';
@@ -40,13 +40,15 @@ export const sandboxExplorerSource: FileExplorerSource = {
    * The mirror source runs every render but sends its requests (the served
    * check's root listing at the session branch) only while it is the one in
    * use: the box parked. A session whose /workspace is its Workspace Volume
-   * keeps the workspace source while parked: the file client reads the volume.
+   * uses the volume source while parked: editable in place, every previewer on
+   * the volume's bytes.
    */
   useFileViewerSource: () => {
     const { parked } = useServerHealth();
-    const source = useParkedWorkspaceSource(parked);
+    const source = useWorkspaceVolumeSource(parked, { whileRunning: true });
     const mirror = useMirrorFileSource({ enabled: parked && source === 'other' });
-    return parked && source === 'other' ? mirror : workspaceFileSource;
+    if (parked && source === 'other') return mirror;
+    return source === 'volume' ? volumeFileSource : workspaceFileSource;
   },
   /**
    * The listing, from whichever source can actually answer.
@@ -72,14 +74,14 @@ export const sandboxExplorerSource: FileExplorerSource = {
    */
   useFileList: (dirPath) => {
     const { data: health, parked } = useServerHealth();
-    const source = useParkedWorkspaceSource(parked);
+    const source = useWorkspaceVolumeSource(parked, { whileRunning: true });
     const live = useFileList(dirPath, { enabled: source === 'volume' || (!parked && health?.healthy === true) });
     const mirror = useMirrorFileList(dirPath, { enabled: parked && source === 'other' });
     return parked && source === 'other' ? mirror : live;
   },
   useReadinessParked: () => {
     const { parked } = useServerHealth();
-    const source = useParkedWorkspaceSource(parked);
+    const source = useWorkspaceVolumeSource(parked, { whileRunning: true });
     return parked && source === 'other';
   },
   useGitStatus: () => {

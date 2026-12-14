@@ -12,7 +12,7 @@ import type { MediaStreamResult } from '../../viewer/file-source';
 
 let source: 'volume' | 'pending' | 'other' = 'volume';
 mock.module('./use-server-health', () => ({ useServerHealth: () => ({ parked: true }), useCurrentProject: () => ({}) }));
-mock.module('../../../internal/files/session-workspace-volume', () => ({ useParkedWorkspaceSource: () => source }));
+mock.module('../../../internal/files/session-workspace-volume', () => ({ useWorkspaceVolumeSource: () => source }));
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,

@@ -35,7 +35,7 @@ const original = {
 const realFetch = globalThis.fetch;
 let calls: Array<{ method: string; path: string; query: string; headers: Headers; body: string }> = [];
 /** Platinum's volume record: its sync mode and live mounts. */
-let volumeInfo: { sync_mode: string; live_mounts: number; head_commit_id?: string } = { sync_mode: 'drive', live_mounts: 0 };
+let volumeInfo: { sync_mode: string; live_mounts: number } = { sync_mode: 'drive', live_mounts: 0 };
 /** Platinum's mounts of the volume and its newest commits, box (`side`) commits included. */
 let mounts: Array<Record<string, unknown>> = [];
 let commits: Array<Record<string, unknown>> = [];
@@ -272,16 +272,17 @@ describe('session workspace volume', () => {
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
 
     // A box that caught up with the API's writes commits them back and nothing merges: its files equal the head's.
+    // Compared with the head of its time, not today's: a later API write (vc_api11) moved the head past it.
     commits = [
-      { id: 'vc_box4', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box3', stats: changed },
-      { id: 'vc_api10', kind: 'api', on_head: true, merged_from: [] },
+      { id: 'vc_api11', kind: 'api', on_head: true, merged_from: [], created_at: '2026-12-14T17:40:00Z' },
+      { id: 'vc_box4', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box3', stats: changed, created_at: '2026-12-14T17:36:02Z' },
+      { id: 'vc_api10', kind: 'api', on_head: true, merged_from: [], created_at: '2026-12-14T17:32:10Z' },
     ];
     mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box4' }];
-    volumeInfo = { sync_mode: 'drive', live_mounts: 0, head_commit_id: 'vc_api10' };
     diffChanges = [];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
     expect(calls.filter((c) => c.path.endsWith('/diff')).at(-1)?.query).toBe('?from=vc_api10&to=vc_box4&limit=10000');
-    // The same commit holding a file the head lacks: refused.
+    // The same commit holding a file the head of its time lacks (the box's change, not merged yet): refused.
     diffChanges = [{ path: '/b.txt', change: 'added' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
 

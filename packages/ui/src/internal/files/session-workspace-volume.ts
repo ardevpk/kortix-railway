@@ -34,7 +34,8 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useSessionIds } from '../../providers/session-ids';
-import { sessionFilesScope, typedDriveBlob } from './session-drive-files';
+import { blobToFileContent, sessionFilesScope, typedDriveBlob } from './session-drive-files';
+import type { FileContent } from './types';
 
 /** One session's volume, addressed. */
 export interface SessionWorkspaceVolume {
@@ -76,26 +77,38 @@ async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { b
   }
 }
 
+/** How often a mounted file panel asks again whether the computer runs: a stop or start it did not make (the idle reaper, another tab) shows within this. */
+const VOLUME_STATE_REFRESH_MS = 15_000;
+
 /**
- * Where the file panel of a parked computer reads the open session's
- * /workspace: `volume` when it is on its Workspace Volume (this file client
- * lists, reads and writes it there), `pending` while that is asked, `other`
- * otherwise (no session view, a session without a volume, a computer that
- * runs, no answer). The project's Git mirror is not what a volume session's
- * /workspace holds, so a panel reads it only on `other`. Asked again when
- * `parked` changes.
+ * Where the open session's file panel reads /workspace: `volume` while its
+ * computer does not run and /workspace is its Workspace Volume (this file
+ * client lists, reads and writes it there, previews read its bytes), `pending`
+ * while a parked computer's answer is out, `other` otherwise (no session view,
+ * a session without a volume, a computer that runs, no answer). The project's
+ * Git mirror is not what a volume session's /workspace holds, so a parked panel
+ * reads it only on `other`. The volume's own answer decides, not only the
+ * page's `parked`: a stop the page did not make leaves `parked` false, so a
+ * file panel a person opened asks `whileRunning` too. A transcript card asks
+ * only while parked: one more request per card is not worth it. Asked again
+ * when `parked` changes and every {@link VOLUME_STATE_REFRESH_MS}.
  */
-export function useParkedWorkspaceSource(parked: boolean): 'volume' | 'pending' | 'other' {
+export function useWorkspaceVolumeSource(parked: boolean, opts: { whileRunning?: boolean } = {}): 'volume' | 'pending' | 'other' {
   const { projectId, sessionId } = useSessionIds();
-  const asks = parked && !!projectId && !!sessionId;
-  const query = useQuery({ ...workspaceVolumeQuery(projectId ?? '', sessionId ?? ''), enabled: asks, retry: false });
+  const asks = !!projectId && !!sessionId && (parked || opts.whileRunning === true);
+  const query = useQuery({
+    ...workspaceVolumeQuery(projectId ?? '', sessionId ?? ''),
+    enabled: asks,
+    retry: false,
+    refetchInterval: VOLUME_STATE_REFRESH_MS,
+  });
   const { refetch } = query;
   useEffect(() => {
     if (asks) void refetch();
-  }, [asks, refetch]);
+  }, [asks, parked, refetch]);
   if (!asks) return 'other';
-  if (query.isPending) return 'pending';
-  return offline(query.data?.box) ? 'volume' : 'other';
+  if (offline(query.data?.box)) return 'volume';
+  return parked && query.isPending ? 'pending' : 'other';
 }
 
 /** The volume to read `filePath` from, or null: read through the box. `fresh` asks again instead of the state of the last 5 s. */
@@ -119,11 +132,30 @@ export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath
   }
 }
 
-/** The volume to write `filePath` to, or null: write through the box. */
-export async function volumeForWrite(filePath: string): Promise<SessionWorkspaceVolume | null> {
-  if (!workspaceVolumePath(filePath)) return null;
+/**
+ * Where a write of `filePath` goes, asked fresh: `box` while the computer runs
+ * (or for a path outside /workspace, a session without a volume, no answer),
+ * the volume while it takes writes, and `busy` while the computer does not run
+ * and the volume does not take writes yet (its last writes are not merged, or
+ * a `git` volume that a stopped box mounts). A write through the box then would
+ * wake the computer; the caller refuses it instead ({@link WorkspaceVolumeBusyError}).
+ */
+export async function volumeForWrite(filePath: string): Promise<SessionWorkspaceVolume | 'box' | 'busy'> {
+  if (!workspaceVolumePath(filePath)) return 'box';
   const volume = await openVolume(true);
-  return volume?.writable ? volume : null;
+  if (!volume || !offline(volume.box)) return 'box';
+  return volume.writable ? volume : 'busy';
+}
+
+/** A write refused while the computer is stopped and its volume does not take writes yet: nothing changed and nothing woke. */
+export class WorkspaceVolumeBusyError extends ApiError {
+  constructor() {
+    super('These files can’t be changed right now: the computer is stopped and its last changes are still being saved. Try again in a moment, or restart the session.', {
+      status: 409,
+      code: 'workspace_volume_busy',
+    });
+    this.name = 'WorkspaceVolumeBusyError';
+  }
 }
 
 /** True for the API's refusal of a volume write because the computer runs now. */
@@ -142,7 +174,23 @@ export async function listVolumeFolder(v: SessionWorkspaceVolume, dirPath: strin
 }
 
 export async function readVolumeBlob(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<Blob> {
-  return typedDriveBlob(await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal), filePath);
+  return typedDriveBlob((await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal)).blob, filePath);
+}
+
+/** A file's content as the viewer reads it, with the version it is: the `revision` a save names. */
+export async function readVolumeContent(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<FileContent> {
+  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal);
+  const content = await blobToFileContent(typedDriveBlob(blob, filePath));
+  return version ? { ...content, revision: version } : content;
+}
+
+/** Save over the exact path, only while the file is still at `revision`: a file changed since answers 409 `file_changed`. */
+export async function saveVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, revision?: string): Promise<{ path: string; size: number }> {
+  const written = await writeWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath, content, {
+    overwrite: true,
+    ...(revision ? { ifMatch: revision } : {}),
+  });
+  return { path: written.path, size: written.size };
 }
 
 export async function writeVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, overwrite: boolean): Promise<{ path: string; size: number }> {

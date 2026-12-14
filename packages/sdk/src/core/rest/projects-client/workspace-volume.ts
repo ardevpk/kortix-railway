@@ -70,9 +70,10 @@ export async function listWorkspaceVolumeFiles(projectId: string, sessionId: str
   return (await json<{ entries: WorkspaceVolumeEntry[] }>(await send(`${volumeBase(projectId, sessionId)}/files?${q({ path })}`, { signal }))).entries;
 }
 
-/** A file's bytes. Never starts a box. */
-export async function readWorkspaceVolumeFile(projectId: string, sessionId: string, path: string, signal?: AbortSignal): Promise<Blob> {
-  return (await send(`${volumeBase(projectId, sessionId)}/files/content?${q({ path })}`, { signal })).blob();
+/** A file's bytes and the version they are (the ETag): the `ifMatch` of a later write. Never starts a box. */
+export async function readWorkspaceVolumeFile(projectId: string, sessionId: string, path: string, signal?: AbortSignal): Promise<{ blob: Blob; version: string | null }> {
+  const response = await send(`${volumeBase(projectId, sessionId)}/files/content?${q({ path })}`, { signal });
+  return { blob: await response.blob(), version: response.headers.get('etag') };
 }
 
 /**
