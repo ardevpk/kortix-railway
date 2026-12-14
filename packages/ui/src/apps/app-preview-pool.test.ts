@@ -11,7 +11,11 @@ class FakeElement {
   className = '';
   title = '';
   allow = '';
+  name = '';
   tabIndex = 0;
+  /** What the page was told, in order (`postMessage` data). */
+  posted: unknown[] = [];
+  contentWindow = { postMessage: (data: unknown) => { this.posted.push(data); } };
   moves = 0;
   loads = 0;
   private source = '';
@@ -457,4 +461,40 @@ test('stationaryPortal tracks ancestor attribute mutations and drives rAF only w
       else (globalThis as Record<string, unknown>)[name] = value;
     }
   }
+});
+
+test('an artifact page is told it is still on a card and in the parking lot, and open in the viewer; an App is told nothing', async () => {
+  const pool = await import('./app-preview-pool');
+  pool.ensureFrame('artifact:a:1', 'https://content.example.test/a/', { ...attributes, still: true });
+  const [frame] = frames() as [FakeElement];
+  // A card's page reads its window name before any message can reach it.
+  expect(frame.name).toBe(pool.STILL_FRAME_NAME);
+  frame.listeners.get('load')?.();
+  expect(frame.posted).toEqual([]);
+
+  const cardSlot = new FakeElement('div');
+  const viewerSlot = new FakeElement('div');
+  body.appendChild(cardSlot);
+  body.appendChild(viewerSlot);
+  const releaseCard = pool.claimFrame('artifact:a:1', cardSlot as unknown as HTMLElement, card);
+  const releaseViewer = pool.claimFrame('artifact:a:1', viewerSlot as unknown as HTMLElement, modal);
+  releaseViewer();
+  releaseCard();
+  const still = (value: boolean) => ({ kortix: 'artifact-preview', still: value });
+  expect(frame.posted).toEqual([still(false), still(true)]);
+
+  // A page the viewer opened first starts playing; back in the parking lot it is held.
+  pool.ensureFrame('artifact:b:1', 'https://content.example.test/b/', attributes);
+  const opened = frames().find((node) => node.dataset.frameKey === 'artifact:b:1')!;
+  expect(opened.name).toBe('');
+  const releaseOpened = pool.claimFrame('artifact:b:1', viewerSlot as unknown as HTMLElement, modal);
+  opened.listeners.get('load')?.();
+  expect(opened.posted).toEqual([]);
+  releaseOpened();
+  expect(opened.posted).toEqual([still(true)]);
+
+  pool.ensureFrame('app:1', 'https://app.example.test/', attributes);
+  const app = frames().find((node) => node.dataset.frameKey === 'app:1')!;
+  pool.claimFrame('app:1', viewerSlot as unknown as HTMLElement, modal)();
+  expect(app.posted).toEqual([]);
 });

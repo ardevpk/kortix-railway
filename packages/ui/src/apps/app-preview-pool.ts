@@ -37,6 +37,24 @@ interface Entry {
   portal?: { host: HTMLDivElement; sync: () => void; stop: () => void };
   obsolete?: boolean;
   replacement?: HTMLIFrameElement;
+  /** An artifact page: whether it was last told it is a still preview (`tellStill`). */
+  still?: boolean;
+}
+
+/** A frame's window name that starts an artifact page as a still preview (the content server's frame script reads it). */
+export const STILL_FRAME_NAME = 'kortix-preview';
+
+/**
+ * An artifact page holds its video and audio while no one works in it: a card, a parked frame.
+ * The content server's frame script listens for this message; an App ignores it.
+ */
+function tellStill(entry: Entry) {
+  // A loading page cannot hear it yet: its `load` tells it.
+  if (!entry.frame.dataset.frameKey?.startsWith('artifact:') || entry.status !== 'loaded') return;
+  const still = !(entry.claims.at(-1)?.placement.interactive ?? false);
+  if (entry.still === still) return;
+  entry.still = still;
+  entry.frame.contentWindow?.postMessage({ kortix: 'artifact-preview', still }, '*');
 }
 
 // Module scope on purpose: the frames outlive every component that shows them.
@@ -254,6 +272,7 @@ function place(entry: Entry) {
   frame.tabIndex = interactive ? 0 : -1;
   if (interactive) frame.removeAttribute('aria-hidden');
   else frame.setAttribute('aria-hidden', 'true');
+  tellStill(entry);
   entry.portal?.sync();
 }
 
@@ -261,19 +280,24 @@ function place(entry: Entry) {
 export function ensureFrame(
   key: string,
   url: string,
-  attributes: { title: string; sandbox: string; allow: string; testid?: string; referrerPolicy?: ReferrerPolicy },
+  attributes: { title: string; sandbox: string; allow: string; testid?: string; referrerPolicy?: ReferrerPolicy; still?: boolean },
 ): void {
   if (entries.has(key)) return;
   const frame = document.createElement('iframe');
   frame.title = attributes.title;
+  // The page reads its window name before it can hear a message: a card or a preload starts still.
+  if (attributes.still) frame.name = STILL_FRAME_NAME;
   frame.setAttribute('sandbox', attributes.sandbox);
   frame.allow = attributes.allow;
   frame.dataset.testid = attributes.testid ?? 'app-live-preview';
   if (attributes.referrerPolicy) frame.referrerPolicy = attributes.referrerPolicy;
   frame.dataset.frameKey = key;
-  const entry: Entry = { frame, status: 'loading', claims: [] };
+  const entry: Entry = { frame, status: 'loading', claims: [], still: attributes.still ?? false };
   frame.addEventListener('load', () => {
     entry.status = 'loaded';
+    // A new document knows only its window name: tell it where it is now.
+    entry.still = frame.name === STILL_FRAME_NAME;
+    tellStill(entry);
     notify();
   });
   frame.addEventListener('error', () => {
@@ -335,7 +359,9 @@ export function reloadFrame(key: string, url: string, background = false): void 
     entry.replacement = next;
     next.addEventListener('load', () => {
       if (entries.get(key) !== entry) return;
-      if (entry.frame === next) { entry.status = 'loaded'; notify(); return; }
+      // The new document starts from its window name (cloned with the frame), not from the old one's state.
+      entry.still = next.name === STILL_FRAME_NAME;
+      if (entry.frame === next) { tellStill(entry); entry.status = 'loaded'; notify(); return; }
       if (entry.replacement !== next) return;
       const previous = entry.frame;
       const focused = previous.ownerDocument?.activeElement === previous;

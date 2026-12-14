@@ -14,7 +14,8 @@
 // session. On ARTIFACT_CONTENT_URL (another site) the page keeps that origin, so
 // an embedded player that needs an origin (YouTube, Vimeo) plays. A page a
 // browser shows (a navigation) ends with `OUTBOUND_LINKS_SCRIPT`: a link to
-// another site opens in a new tab and the page stays.
+// another site opens in a new tab and the page stays; and `STILL_PREVIEW_SCRIPT`:
+// a card's preview plays no video or audio.
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { config } from '../config';
@@ -90,6 +91,25 @@ export const OUTBOUND_LINKS_SCRIPT =
   'if(a&&/^https?:$/.test(a.protocol)&&a.origin!==location.origin&&/^(_self|_top|_parent)?$/i.test(a.target))a.target="_blank"},true)</script>';
 
 /**
+ * A page shown as a still preview (a gallery card, a frame the app keeps loaded in the background)
+ * plays no video or audio. The app names such a frame `kortix-preview` before the page loads, and
+ * posts `{ kortix: 'artifact-preview', still }` when the frame moves between a card and the viewer
+ * (`@kortix/ui/apps`, `tellStill`). While still, the page pauses every video and audio that starts.
+ * When the page opens, the media the hold paused play on: an autoplaying film starts in the viewer.
+ */
+export const STILL_PREVIEW_SCRIPT =
+  '<script>(function(){var still=window.name==="kortix-preview",held=[];' +
+  'function hold(m){if(!m.paused){m.pause();if(held.indexOf(m)<0)held.push(m)}}' +
+  'function hush(){document.querySelectorAll("video,audio").forEach(hold)}' +
+  'addEventListener("play",function(e){if(still&&e.target instanceof HTMLMediaElement)hold(e.target)},true);' +
+  'addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.kortix!=="artifact-preview")return;' +
+  'still=!!d.still;if(still)return hush();var h=held;held=[];h.forEach(function(m){if(m.isConnected&&m.paused&&!m.ended){var p=m.play();if(p)p.catch(function(){})}})});' +
+  'if(still)hush()})()</script>';
+
+/** The end of every page a viewer shows in its frame. */
+const FRAME_SCRIPTS = OUTBOUND_LINKS_SCRIPT + STILL_PREVIEW_SCRIPT;
+
+/**
  * Remove every element `<tag …>` whose open tag passes `match`, up to its matching close tag.
  * Nested elements of the same tag count, so a nested `</tag>` cannot end the cut early. An
  * element with no close tag is cut to the end of the page.
@@ -153,7 +173,7 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
     // A page differs by `shown`: a cache must never give a script the page a frame got.
     Vary: 'Sec-Fetch-Dest',
   };
-  const links = shown ? OUTBOUND_LINKS_SCRIPT : '';
+  const links = shown ? FRAME_SCRIPTS : '';
   if (download) headers['Content-Disposition'] = attachmentDisposition(found.path);
   if (found.path === row.entry && row.type === 'doc' && !download) {
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
@@ -177,7 +197,7 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   // name carries the same comments and notes. `?download=1` too.
   if (publicView && isHtmlPath(found.path)) {
     const cut = stripPublicDeck(await found.response.text());
-    return c.body(page ? cut + OUTBOUND_LINKS_SCRIPT : cut, 200, headers);
+    return c.body(page ? cut + FRAME_SCRIPTS : cut, 200, headers);
   }
   for (const name of ['etag', 'last-modified']) {
     const value = found.response.headers.get(name);
@@ -186,7 +206,7 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   if (page) {
     // Weak: the file's bytes and the link script, the same page.
     if (headers.etag && !headers.etag.startsWith('W/')) headers.etag = `W/${headers.etag}`;
-    return c.body((await found.response.text()) + OUTBOUND_LINKS_SCRIPT, 200, headers);
+    return c.body((await found.response.text()) + FRAME_SCRIPTS, 200, headers);
   }
   for (const name of ['content-length', 'content-range']) {
     const value = found.response.headers.get(name);

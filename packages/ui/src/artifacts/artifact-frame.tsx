@@ -1,14 +1,16 @@
 'use client';
 
-import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
 /** A frame's inline style, as the pool applies it. */
 type FrameStyle = Partial<CSSStyleDeclaration>;
 
 import Loading from '../primitives/loading';
 import {
+  STILL_FRAME_NAME,
   claimFrame,
   ensureFrame,
+  framesKeepAlive,
   frameStatus,
   getFrameElement,
   restyleFrame,
@@ -24,6 +26,9 @@ import { ARTIFACT_FRAME_ALLOW, ARTIFACT_IFRAME_SANDBOX } from './frame-policy';
  * must not flash white in the dark theme.
  */
 const ARTIFACT_CANVAS = 'bg-white';
+/** True on the client after hydration: the server renders no frame. */
+const noSubscribe = () => () => {};
+const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
 const PREVIEW_CANVAS = 'bg-background';
 
 /** A slide's canvas: what a deck page is laid out for (the presentations skill builds 1920 × 1080). */
@@ -73,6 +78,11 @@ export const ArtifactFrame = forwardRef<
 >(function ArtifactFrame({ frameKey, src, title, className, preview, stage, referrerPolicy }, ref) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const interactive = !preview;
+  // A card in a browser without `moveBefore` gets its own frame in the card: the pooled one would sit
+  // in a fixed overlay that JS moves after each scroll, so the previews trail the page as it scrolls.
+  // Opening the artifact loads its page again there, as a moved frame would.
+  const inline = !!preview && typeof window !== 'undefined' && !framesKeepAlive();
+  const hydrated = useHydrated();
   const [inView, setInView] = useState(
     () => !preview || typeof IntersectionObserver === 'undefined' || frameStatus(frameKey) !== null,
   );
@@ -96,9 +106,9 @@ export const ArtifactFrame = forwardRef<
   const shownStatus = useFrameStatus(shownKey);
   // Prepare saved revisions in the existing parking lot; keep the loaded page until ready.
   useLayoutEffect(() => {
-    if (!active) return;
-    ensureArtifactFrame(frameKey, src, title, referrerPolicy);
-  }, [active, frameKey, src, title, referrerPolicy]);
+    if (!active || inline) return;
+    ensureArtifactFrame(frameKey, src, title, { referrerPolicy, still: preview });
+  }, [active, inline, frameKey, src, title, referrerPolicy, preview]);
   useLayoutEffect(() => {
     if (frameKey !== shownKey && (artifactOf(frameKey) !== artifactOf(shownKey) || shownStatus !== 'loaded' || status === 'loaded')) setShownKey(frameKey);
   }, [frameKey, shownKey, shownStatus, status]);
@@ -127,11 +137,11 @@ export const ArtifactFrame = forwardRef<
   const placementStyleRef = () => latestStyle.current;
   // A resize restyles the claimed frame in place: claiming again would move focus.
   useLayoutEffect(() => {
-    if (active && slot && stageWidth) restyleFrame(shownKey, slot, { className: frameClass, style: placementStyle, interactive });
-  }, [active, slot, shownKey, frameClass, placementStyle, interactive, stageWidth]);
+    if (active && !inline && slot && stageWidth) restyleFrame(shownKey, slot, { className: frameClass, style: placementStyle, interactive });
+  }, [active, inline, slot, shownKey, frameClass, placementStyle, interactive, stageWidth]);
 
   useLayoutEffect(() => {
-    if (!active || !slot) return;
+    if (!active || inline || !slot) return;
     const release = claimFrame(shownKey, slot, {
       className: frameClass,
       style: placementStyleRef(),
@@ -157,7 +167,7 @@ export const ArtifactFrame = forwardRef<
       release();
     };
     // The URL is read once per key: a refetch must not reload the page.
-  }, [active, shownKey, slot, interactive, frameClass]);
+  }, [active, inline, shownKey, slot, interactive, frameClass]);
 
   return (
     <div
@@ -168,6 +178,22 @@ export const ArtifactFrame = forwardRef<
       }}
       className={stage ? 'absolute inset-0 overflow-hidden' : 'absolute inset-0'}
     >
+      {inline && hydrated && active ? (
+        <iframe
+          src={src}
+          title={title}
+          name={STILL_FRAME_NAME}
+          sandbox={ARTIFACT_IFRAME_SANDBOX}
+          // A picture of the page: it may not autoplay, go fullscreen or take the keyboard.
+          allow=""
+          referrerPolicy={referrerPolicy ?? 'strict-origin'}
+          tabIndex={-1}
+          aria-hidden
+          data-testid="artifact-frame"
+          className={`pointer-events-none ${frameClass}`}
+          style={placementStyle as CSSProperties}
+        />
+      ) : null}
       {(shownStatus === null || shownStatus === 'loading') && !preview ? (
         <div className="bg-background pointer-events-none absolute inset-0 z-10 grid place-items-center">
           <Loading className="size-4" />
@@ -198,9 +224,14 @@ export function ensureArtifactFrame(
   key: string,
   src: string,
   title: string,
-  referrerPolicy: ReferrerPolicy = 'strict-origin',
+  { referrerPolicy = 'strict-origin', still = false }: {
+    referrerPolicy?: ReferrerPolicy;
+    /** Created for a card or a preload: the page starts with its video and audio held. */
+    still?: boolean;
+  } = {},
 ): void {
   ensureFrame(key, src, {
+    still,
     title,
     sandbox: ARTIFACT_IFRAME_SANDBOX,
     allow: ARTIFACT_FRAME_ALLOW,

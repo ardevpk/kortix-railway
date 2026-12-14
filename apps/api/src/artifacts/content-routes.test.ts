@@ -249,3 +249,37 @@ test('a public link cuts comments and notes from every HTML file in the folder, 
   expect(css.status).toBe(206);
   expect(reads[0]?.range).toBe('bytes=0-3');
 });
+
+/** The served page in a DOM named as the app names its frame, with a parent that posts to it. */
+async function framedPage(response: Response, name: string) {
+  const window = new Window({ url: 'http://api.example.test/s/valid/', settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true } });
+  window.name = name;
+  // The page's own `parent`, as its scripts see it: the source of the app's messages.
+  window.document.write(`<script>window.__parent = parent</script>${await response.text()}`);
+  const parent = (window as unknown as { __parent: unknown }).__parent;
+  const video = window.document.querySelector('video')!;
+  const tell = (still: boolean) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data: { kortix: 'artifact-preview', still }, source: parent as never }));
+  return { window, video, tell };
+}
+
+test('a page in a still preview holds its video; opened, the held video plays on; a page opened directly plays at once', async () => {
+  files.set('index.html', '<!doctype html><html><body><video src="clip.mp4"></video></body></html>');
+  const still = await framedPage(await signed('', '', 'valid', frame), 'kortix-preview');
+  await still.video.play();
+  expect(still.video.paused).toBe(true);
+  // Opened in the viewer: the film the hold stopped plays on.
+  still.tell(false);
+  expect(still.video.paused).toBe(false);
+  // Back on its card: held again, and a play while still is held too.
+  still.tell(true);
+  expect(still.video.paused).toBe(true);
+  await still.video.play();
+  expect(still.video.paused).toBe(true);
+  await still.window.happyDOM.close();
+
+  const open = await framedPage(await signed('', '', 'valid', frame), '');
+  await open.video.play();
+  expect(open.video.paused).toBe(false);
+  await open.window.happyDOM.close();
+});

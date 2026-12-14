@@ -109,7 +109,7 @@ export function ArtifactFramePreloader({ projectId }: { projectId: string }) {
         work.admitted++;
         // Without moveBefore a moved frame reloads anyway: preload only the data.
         // A file artifact is no page: an Office file in a frame would download.
-        if (artifact.view_url && artifact.type !== 'file' && framesKeepAlive()) ensureArtifactFrame(key, artifact.view_url, artifact.title);
+        if (artifact.view_url && artifact.type !== 'file' && framesKeepAlive()) ensureArtifactFrame(key, artifact.view_url, artifact.title, { still: true });
         void prefetchArtifact(queryClient, projectId, artifact.artifact_id).catch(() => {}).finally(() => {
           work.active--;
           drain();
