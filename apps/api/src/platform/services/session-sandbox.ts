@@ -277,8 +277,11 @@ function myKortixServiceAccount(opts: { accountId: string; projectId: string }):
     projectId: opts.projectId,
     agentName: MY_KORTIX_AGENT_NAME,
     displayName: 'My Kortix',
-  }).catch((err) => {
-    console.warn(`[session-sandbox] failed to ensure the My Kortix service account for ${opts.projectId}:`, err);
+  }).catch((err: unknown) => {
+    logger.warn('[session-sandbox] failed to ensure the My Kortix service account', {
+      projectId: opts.projectId,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return null;
   });
 }
