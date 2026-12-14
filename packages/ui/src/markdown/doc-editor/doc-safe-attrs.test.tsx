@@ -70,7 +70,7 @@ afterEach(async () => {
 
 /** A mounted editor pane with the doc schema. */
 async function mountPane(markdownHtml = '<p>Before.</p>') {
-  const editor = new Editor({ extensions: docExtensions({ editable: true, placeholder: () => '' }), content: markdownHtml });
+  const editor = new Editor({ extensions: docExtensions({ placeholder: () => '' }), content: markdownHtml });
   const host = browser.document.createElement('div');
   browser.document.body.appendChild(host);
   root = createRoot(host as unknown as HTMLElement, { onUncaughtError: (error) => errors.push(error), onCaughtError: () => {} });

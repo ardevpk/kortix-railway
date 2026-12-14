@@ -376,7 +376,7 @@ const escapeAttribute = (text: string) => escapeHtml(text).replace(/"/g, '&quot;
 /* ------------------------------------------------------------------------ */
 
 let schema: Schema | null = null;
-const docSchema = () => (schema ??= getSchema(docExtensions({ editable: true, placeholder: () => '' })));
+const docSchema = () => (schema ??= getSchema(docExtensions({ placeholder: () => '' })));
 
 /** TipTap's `elementFromString`: it drops whitespace-only text nodes of a newline (and two spaces). */
 function removeWhitespaces(node: Element) {
@@ -497,6 +497,16 @@ function turndown(): TurndownService {
   const escape = td.escape.bind(td);
   td.escape = (text: string) => escape(text).replace(/(\w)\\_(?=\w)/g, '$1_');
   td.remove(['label']);
+  // A link that reads as its own address (a bare URL in the file) saves bare, as it was written, when
+  // GFM reads it back as the same link: no space, bracket or quote, no closing punctuation.
+  td.addRule('autolink', {
+    filter: (node) => {
+      const href = node.nodeName === 'A' ? node.getAttribute('href') : null;
+      return !!href && node.textContent === href && /^https?:\/\/[^\s<>()[\]"'`]*[^\s<>()[\]"'`.,;:!?*_~]$/.test(href);
+    },
+    // The text is the address (the filter): written as is, never escaped.
+    replacement: (_content, node) => node.textContent ?? '',
+  });
   // A video stays an HTML tag inside the Markdown: Markdown has none.
   td.keep(['video']);
   // A link card stays one line of HTML (doc-embed.tsx): a Markdown HTML block, served as written.

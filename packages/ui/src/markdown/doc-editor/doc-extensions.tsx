@@ -32,6 +32,7 @@ import { CopyButton } from '../copy-button';
 import { SafeAttributes, attrBoolean, attrString, attrStringOrNull } from './doc-attrs';
 import { LinkEmbed } from './doc-embed';
 import { MarkdownSource, PastedMarkdownSource, RAW_ATTRIBUTE } from './doc-fidelity';
+import { DocLinkClicks, openInNewTab, type OpenLink } from './doc-links';
 import { safeNodeView } from './doc-node-view';
 import { MarkdownPaste } from './doc-paste';
 
@@ -266,19 +267,22 @@ const DocCode = Code.extend({ excludes: '' });
 
 /** The document editor's extensions. `placeholder` names the empty line. */
 export function docExtensions({
-  editable,
   placeholder,
+  openLink = openInNewTab,
 }: {
-  editable: boolean;
   /** The caret's empty line's placeholder; `pos` is the line's document position. */
   placeholder: (node: { type: { name: string }; attrs: Record<string, unknown> }, pos: number) => string;
+  /** How a link opens (`DocLinkClicks`). Default: a new tab. */
+  openLink?: OpenLink;
 }): Extensions {
   return [
     StarterKit.configure({
       code: false,
       codeBlock: false,
-      link: { openOnClick: !editable, autolink: true, defaultProtocol: 'https' },
+      // `DocLinkClicks` opens links, by the editor's mode now, not the one it was created in.
+      link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
     }),
+    DocLinkClicks.configure({ open: openLink }),
     DocCode,
     DocCodeBlock,
     SoftBreak,

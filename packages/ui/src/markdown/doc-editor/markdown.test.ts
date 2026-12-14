@@ -58,4 +58,13 @@ describe('doc Markdown round trip', () => {
     expect(saved).toBe(`${card}\n`);
     expect(markdownToHtml(saved)).toContain(card);
   });
+
+  test('an edited line keeps its bare URLs bare; a link with its own text stays a link', () => {
+    const saved = htmlToMarkdown(asEditorHtml('The docs are at https://example.com/docs#reference. Edited.\n\nSee [the guide](https://example.com/guide) or <https://example.com/a_b>.\n'));
+    expect(saved).toBe('The docs are at https://example.com/docs#reference. Edited.\n\nSee [the guide](https://example.com/guide) or https://example.com/a_b.\n');
+    // Read back, the bare URLs are the same links.
+    expect(markdownToHtml(saved).match(/href="[^"]+"/g)).toEqual(['href="https://example.com/docs#reference"', 'href="https://example.com/guide"', 'href="https://example.com/a_b"']);
+    // An address GFM would end early (closing punctuation) keeps its brackets.
+    expect(htmlToMarkdown('<p><a href="https://example.com/a.">https://example.com/a.</a></p>')).toBe('[https://example.com/a.](https://example.com/a.)\n');
+  });
 });

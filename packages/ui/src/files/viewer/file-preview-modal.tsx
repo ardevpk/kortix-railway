@@ -93,6 +93,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
    * by the session side panel so files open in the panel, not over the page.
    */
   embedded?: boolean;
+  /** A Markdown file reads and edits as a doc (`FileContentRenderer` `docMarkdown`): the artifact editors' flag. */
+  docMarkdown?: boolean;
 }
 
 /** A fixed source (a git ref) has nothing to re-read. */
@@ -140,6 +142,7 @@ export function FilePreviewModal({
   historyLabel = "History",
   embedded = false,
   targetLine = null,
+  docMarkdown = false,
 }: FilePreviewModalProps) {
   const tI18nHardcoded = useTranslations("hardcodedUi");
   const isOpen = panelMode === "viewer" && !!selectedFilePath;
@@ -550,6 +553,7 @@ export function FilePreviewModal({
           <FileContentRenderer
             filePath={selectedFilePath!}
             showCaption
+            docMarkdown={docMarkdown}
             reloadKey={reloadKey}
             onUnsavedChange={setDirty}
             showHeader={!!source.editablePreview}

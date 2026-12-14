@@ -332,8 +332,8 @@ export function FilePreview({
   const isPdf = getFileCategory(fileName) === 'pdf';
 
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer.
-  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
+  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
@@ -418,7 +418,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={editorsOn ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -441,7 +441,7 @@ export function FilePreview({
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
-              editWorkbook={editWorkbook}
+              editWorkbook={editorsOn}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -559,6 +559,7 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      docMarkdown={editorsOn}
     />
   );
 }
