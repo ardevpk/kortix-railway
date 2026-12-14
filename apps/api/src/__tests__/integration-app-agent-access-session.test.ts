@@ -7,7 +7,7 @@
  *     signs the link for the agent (its service account), with its session
  *     token, and the App gate judges that agent again when the link is used.
  *   - A restricted App shared with the person and not in the agent's `apps`
- *     grant is not the agent's: 404, as for any App the caller cannot see.
+ *     grant is not the agent's: 403 with the request to make.
  *   - An App the agent created (owned by its service account) is the agent's:
  *     it reads it; the person it acted for does not see a private one.
  */
@@ -109,9 +109,13 @@ describe('an App access link from an agent session', () => {
     expect(await authorizeAppRequest(new Request(next, { headers: { cookie } }), next, gateRow)).toBeNull();
   });
 
-  test("an App shared with the person and not with the agent is not the agent's: 404", async () => {
+  test("an App shared with the person and not with the agent is not the agent's: 403 with the request to make", async () => {
     const asAgent = await call('POST', `/v1/projects/${workspace.project_id}/apps/${appIds.persons}/access-session`, agentToken);
-    expect(asAgent.status).toBe(404);
+    expect(asAgent.status).toBe(403);
+    expect(await asAgent.json()).toMatchObject({
+      code: 'agent_app_not_granted',
+      request_access: { resource_type: 'app', resource_id: PERSONS, level: 'use' },
+    });
     // The person still opens it with their own credential, signed for them.
     const asPerson = await call('POST', `/v1/projects/${workspace.project_id}/apps/${appIds.persons}/access-session`, personToken);
     expect(asPerson.status).toBe(200);

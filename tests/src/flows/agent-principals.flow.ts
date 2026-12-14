@@ -1798,9 +1798,11 @@ flow(
       });
 
       const outsiderRun = await world.mintAgentSession({ agent: 'outreach', launcher: outsider });
-      await ctx.step("the outsider's session: the restricted App is not theirs to see, so their agent gets no token naming them (404)", async () => {
-        const refused = await outsiderRun.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
-        refused.status(404);
+      await ctx.step("the outsider's session: the agent opens the App by its own grant (apps: all), never as the outsider: sub = the agent, act records the outsider", async () => {
+        const claims = await tokenAs(outsiderRun.client);
+        if (claims.sub !== serviceAccountId || claims.kind !== 'agent' || claims.act?.on_behalf_of !== outsider.userId || claims.role !== undefined) {
+          throw new Error(`outsider-run claims ${JSON.stringify(claims)}`);
+        }
       });
 
       await ctx.step("the human's own sign-in: sub = the human, no kind, no act", async () => {
