@@ -4255,6 +4255,7 @@
     "progress": "Schritt {current} von {total}",
     "continue": "Weiter",
     "skip": "Vorerst überspringen",
+    "skipSetup": "Einrichtung überspringen",
     "tryAgain": "Erneut versuchen",
     "connected": "Verbunden",
     "profile": {
@@ -21872,7 +21873,9 @@
       "text13264d868d92": "Registriere dich, verbinde ein Tool und sieh zu, wie die erste Freigabe einen Agenten mitten im Lauf stoppt. Hoste es selbst, wenn das Ganze lieber in deiner eigenen Umgebung laufen soll.",
       "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle.",
       "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
-      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut."
+      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut.",
+      "requestAccess": "Zugriff anfragen",
+      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -25740,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "Die Agenten dieses Workspace konnten nicht geladen werden.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Du kannst {name} nutzen, aber die Einstellungen nicht sehen",
+      "configNotSharedBody": "Bitte einen Workspace-Admin, die Einstellungen in Dateien mit dir zu teilen.",
       "details": "Details",
       "notFoundTitle": "Dieser Agent existiert nicht",
       "notFoundHeader": "Agent not found",
@@ -26670,7 +26675,8 @@
       "totals": "Summe {sum} · Mittelwert {average} · Anzahl {count}",
       "count": "Anzahl {count}",
       "googleLink": "Google-Sheets-Link",
-      "googleHint": "Kortix holt die Tabelle über Ihre Google-Verbindung.",
+      "googleHint": "Freigegebene Tabellen laden sofort. Private nutzen deine Google-Verbindung.",
+      "googleFailed": "Über diesen Link kam keine Arbeitsmappe. Prüfe ihn und versuche es erneut.",
       "googlePrompt": "Importiere die Google-Tabelle unter {url} in dieses Tabellen-Artefakt. Behalte jedes Blatt mit seinen Werten, Formeln und Formatierungen.",
       "importAction": "Importieren",
       "cancel": "Abbrechen",
@@ -27116,7 +27122,8 @@
       }
     },
     "makeEditable": "Bearbeitbar machen",
-    "makeEditableHint": "Kortix baut diese Datei als bearbeitbare Präsentation neu auf",
+    "makeEditableHint": "Erstellt daneben eine bearbeitbare Kopie",
+    "makeEditableFailed": "Diese Datei konnte nicht bearbeitbar gemacht werden.",
     "makeEditablePrompt": "Verwende den Skill kortix-slides, um die PowerPoint-Datei unter {path} als bearbeitbare Kortix-Präsentation neu aufzubauen. Lies jede Folie und erstelle ihren Text, ihre Bilder, Tabellen, Diagramme und Sprechernotizen im Format kortix-deck neu. Veröffentliche sie dann als neues Folien-Artefakt mit dem Titel „{title}“. Lass die Originaldatei unverändert. Baue sie in einem neuen Ordner unter decks/ auf und veröffentliche diesen Ordner ohne --id, damit ein neues Artefakt entsteht.",
     "delete": "Löschen",
     "deleteTitle": "„{name}“ löschen?",
@@ -27134,7 +27141,64 @@
     "addPeople": "Personen nach Name oder E-Mail hinzufügen",
     "noPeopleMatch": "Niemand in diesem Workspace passt.",
     "removePerson": "{name} entfernen",
-    "appLinkHint": "Öffnet sich in Kortix für Personen mit Zugriff."
+    "appLinkHint": "Öffnet sich in Kortix für Personen mit Zugriff.",
+    "import": {
+      "title": "Importieren",
+      "description": "Ein Google-Dokument, eine Tabelle, Präsentation oder eine Datei übernehmen.",
+      "linkLabel": "Google-Link",
+      "removeFile": "Datei entfernen",
+      "action": "Importieren",
+      "downloading": "Wird geladen…",
+      "converting": "Wird umgewandelt…",
+      "saving": "Wird gespeichert…",
+      "cancel": "Abbrechen",
+      "partial": "{count, plural, one {# Diagramm wurde} other {# Diagramme wurden}} ausgelassen.",
+      "dropTitle": "Zum Importieren ablegen",
+      "error": {
+        "private": {
+          "title": "Diese Datei ist nicht freigegeben",
+          "hint": "Stelle in Google den allgemeinen Zugriff auf „Jeder mit dem Link“ oder verbinde Google Drive mit diesem Projekt."
+        },
+        "unsupported": {
+          "title": "Dieser Dateityp kann nicht importiert werden",
+          "hint": "Importiere eine PowerPoint-, Word-, Excel-, CSV-, Markdown-, HTML-, Text-, ODT- oder RTF-Datei."
+        },
+        "invalid": {
+          "title": "Diese Datei konnte nicht gelesen werden",
+          "hint": "Sie ist vielleicht beschädigt. Öffne sie in ihrer App und speichere sie erneut."
+        },
+        "too_large": {
+          "title": "Diese Datei ist zu groß",
+          "hint": "Importe sind bis 16 MB pro Datei und 30 MB insgesamt möglich. Entferne große Bilder und versuche es erneut."
+        },
+        "empty": {
+          "title": "Diese Datei ist leer",
+          "hint": "Sie enthält nichts zum Importieren."
+        },
+        "legacy": {
+          "title": "Das ist ein älteres Dateiformat",
+          "hint": "Öffne sie in ihrer App, speichere sie als {format} und importiere diese Datei."
+        },
+        "network": {
+          "title": "Du bist offline",
+          "hint": "Prüfe deine Verbindung und versuche es erneut."
+        },
+        "save": {
+          "title": "Der Import konnte nicht gespeichert werden",
+          "hint": "Es wurde nichts erstellt. Versuche es erneut."
+        }
+      },
+      "pasteTitle": "Bring deine Arbeit zu Kortix",
+      "pasteHint": "Füge einen Link zu Google Docs, Tabellen oder Präsentationen ein oder lege hier eine Datei ab.",
+      "pastePlaceholder": "Google-Link einfügen",
+      "browse": "Durchsuchen",
+      "steps": {
+        "download": "Aus Google laden",
+        "read": "Datei lesen",
+        "convert": "Umwandeln",
+        "save": "In Kortix speichern"
+      }
+    }
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",
@@ -30535,7 +30599,7 @@
       "suggestFailed": "Die Anfrage hat {bot} nicht erreicht",
       "suggestLimit": "Starte oder verwirf zuerst einen Vorschlag",
       "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
+      "reminderNotCancelled": "Die Erinnerung konnte nicht abgebrochen werden. Versuche es erneut."
     }
   },
   "gitHosting": {
@@ -31087,5 +31151,43 @@
     "sectionTitle": "Deine Sessions",
     "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
     "savedToast": "Standard gespeichert"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# Zugriffsanfrage} other {# Zugriffsanfragen}}",
+    "rowTitle": "{who} bittet um {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Ein Mitglied",
+    "you": "Du",
+    "approve": "Genehmigen",
+    "deny": "Ablehnen",
+    "waiting": "Wartet auf eine Entscheidung",
+    "askedAgo": "Angefragt {time}",
+    "held": "Genehmigt. Die Änderung wartet auf Prüfung.",
+    "failed": "Die Entscheidung wurde nicht übermittelt.",
+    "types": {
+      "app": "App",
+      "connector": "Connector",
+      "secret": "Secret",
+      "permission": "Berechtigung",
+      "folder": "Ordner",
+      "agent": "Agent",
+      "skill": "Skill",
+      "command": "Befehl",
+      "extension": "Erweiterung",
+      "tool": "Tool",
+      "role": "Rolle"
+    },
+    "levels": {
+      "read": "lesen",
+      "write": "schreiben",
+      "manage": "verwalten"
+    },
+    "request": {
+      "button": "Zugriff anfragen",
+      "reason": "Grund (optional)",
+      "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
+      "failed": "Die Anfrage wurde nicht gesendet."
+    }
   }
 }
