@@ -228,15 +228,17 @@ describe('session workspace volume', () => {
     expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`]);
   });
 
-  test('a stopped box whose last writes are not in the volume yet: refused until its commit merges and its mount holds nothing unsaved', async () => {
+  test('a stopped box whose last writes are not in the volume yet: refused until its newest commit merges and its mount holds nothing unsaved', async () => {
     const s = await volumeSession();
     await box(s, 'stopped');
     // The box committed on stop; the merge into the head has not landed (measured: ~0.6 s later).
-    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0 }];
+    // `vc_box0` is an older snapshot of the same mount, superseded: the merge job never merges it.
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
     commits = [
       { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [] },
       { id: 'vc_merge1', kind: 'merge', on_head: true, merged_from: ['vc_box1'] },
       { id: 'vc_box1', kind: 'side', on_head: false, merged_from: [] },
+      { id: 'vc_box0', kind: 'side', on_head: false, merged_from: [] },
     ];
     expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'stopped', writable: false });
     expect(await (await put(ownerSecret, s, '/workspace/a.txt', 'x')).json()).toMatchObject({ code: 'workspace_volume_mounted' });
@@ -244,11 +246,15 @@ describe('session workspace volume', () => {
     commits = [{ id: 'vc_merge2', kind: 'merge', on_head: true, merged_from: ['vc_box2'] }, ...commits];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
 
-    mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0 }];
+    // A newest commit older than the commits read merged long ago.
+    commits = [{ id: 'vc_api9', kind: 'api', on_head: true, merged_from: [] }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+
+    mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
-    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096 }];
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
-    expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`]);
+    expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`, `PUT /v1/volumes/kws-${s}/files/content`]);
   });
 
   test('a removed box no longer mounts the volume: even a git-mode volume takes writes; one being removed does not', async () => {

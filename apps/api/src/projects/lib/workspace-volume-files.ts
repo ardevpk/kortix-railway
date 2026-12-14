@@ -21,10 +21,12 @@
  *   2026-12-14: a file written, one edited, one renamed and a folder made
  *   while the box was stopped all showed in the resumed box, and stayed);
  * - every write of a box is in the volume: no mount holds unsaved writes, and
- *   no box commit waits to merge. A box's last commit merges about a second
- *   after its stop (measured: the mount parked at 1.9 s, the merge landed at
- *   2.5 s); a write in that window made Platinum keep both versions, the
- *   box's as a `(conflict …)` copy.
+ *   each mount's newest commit is merged. A box commits its working copy as a
+ *   `side` commit; the merge job lands a mount's newest one on the head and
+ *   leaves the older ones it supersedes unmerged. The last one merges about a
+ *   second after the stop (measured: the mount parked at 1.9 s, the merge
+ *   landed at 2.5 s); a write in that window made Platinum keep both
+ *   versions, the box's as a `(conflict …)` copy.
  */
 import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -92,7 +94,11 @@ export function workspaceBoxState(row: { status: string; metadata: Record<string
   return 'stopped';
 }
 
-/** Newest commits read to find a box commit not merged yet; a merge is newer than the commit it merges. */
+/**
+ * Newest commits read to tell whether a mount's newest commit is merged. A
+ * merge is newer than the commit it merges, so a commit older than these was
+ * merged long ago.
+ */
 const RECENT_COMMITS = 20;
 
 /**
@@ -102,14 +108,14 @@ const RECENT_COMMITS = 20;
 export function workspaceVolumeWritable(
   box: WorkspaceBoxState,
   info: { sync_mode?: string; live_mounts?: number },
-  mounts: Pick<VolumeMount, 'unsaved'>[],
-  recent: Pick<VolumeCommit, 'id' | 'kind' | 'on_head' | 'merged_from'>[],
+  mounts: Pick<VolumeMount, 'unsaved' | 'lastCommitId'>[],
+  recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from'>[],
 ): boolean {
   if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
   if (box !== 'none' && info.sync_mode !== 'drive') return false;
-  if (mounts.some((m) => m.unsaved)) return false;
+  const listed = new Set(recent.map((c) => c.id));
   const merged = new Set(recent.flatMap((c) => (c.on_head ? [c.id, ...(c.merged_from ?? [])] : [])));
-  return recent.every((c) => c.kind !== 'side' || merged.has(c.id));
+  return mounts.every((m) => !m.unsaved && (!m.lastCommitId || !listed.has(m.lastCommitId) || merged.has(m.lastCommitId)));
 }
 
 async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {
