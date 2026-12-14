@@ -70,6 +70,7 @@ import { analyticsSource } from '../middleware/analytics-source';
 import { requestConfigWriter } from '../middleware/config-writer';
 import { workspaceIdParam } from '../shared/route-params';
 import { transitionAppRuntime } from './runtime-status';
+import { requestAccessFields } from '../iam/request-access';
 
 /** The PATCH named a gallery folder that is not in the App's project. */
 const FOLDER_NOT_FOUND = Symbol('folder_not_found');
@@ -484,7 +485,7 @@ export function registerAppsRoutes(): void {
       const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
       if (refusal) return refusal;
       if (row.accessMode !== 'public' && row.accessMode !== 'password' && !(await appAccessibleToUser(row, loaded.userId))) {
-        return c.json({ error: 'App access denied' }, 403);
+        return c.json({ error: 'App access denied', code: 'app_access_denied', ...requestAccessFields('app', row.slug) }, 403);
       }
       // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
       if (row.externalUrl) {
