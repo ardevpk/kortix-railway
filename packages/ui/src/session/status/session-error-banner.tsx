@@ -29,7 +29,13 @@ import { accountSettingsTarget } from '../../internal/stores/account-settings-mo
 import { useCurrentAccountStore } from '../../internal/stores/current-account-store';
 import { useAccountState } from '../../internal/billing/use-account-state';
 import {
+  billingDialogArgs,
+  resolveBillingState,
+} from '../../internal/lib/billing/billing-gate-state';
+import { useUpgradeDialogStore } from '../../internal/stores/upgrade-dialog-store';
+import {
   canManageBilling,
+  canOfferTopup,
   isAbortError,
   turnRetryLabel,
   type GatewayErrorDetails,
@@ -97,6 +103,9 @@ const TILE_CENTERED = cn(
  * never squeezes the sentence.
  */
 const ROW_ACTIONS = 'basis-full flex-wrap justify-end sm:ml-auto sm:basis-auto';
+
+/** Remedy buttons under a card's text, wrapping on a narrow row. */
+const CARD_ACTIONS = 'flex-wrap pt-2';
 
 function StatusGlyph({ icon: Glyph }: { icon: Icon }) {
   return <Glyph weight="fill" className="size-4 shrink-0" />;
@@ -197,24 +206,37 @@ function InsufficientCreditsCard({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
   const accountId = useCurrentAccountStore((s) => s.selectedAccountId);
-  // KRTX-1720: a member cannot buy credits (`billing.write`), and the billing
-  // pane the buttons open is hidden from them. Say who can act instead. Until
-  // the account state loads, the card offers neither: no purchase link before
-  // the answer, and no "ask an owner" to an owner.
+  const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
+  // KRTX-1720: a member cannot buy credits (`billing.write`). Say who can act
+  // instead. Until the account state loads, the card offers neither: no
+  // purchase action before the answer, and no "ask an owner" to an owner.
   const accountState = useAccountState({ accountId }).data;
   const mayManageBilling = canManageBilling(accountState);
+  // KRTX-5777: one-off credits and auto top-up need the plan's entitlement
+  // too; every other plan gets more credits by raising the plan.
+  const mayTopUp = canOfferTopup(accountState);
   // The balance the account holds reads in credits, from either message shape.
   const balanceUsd = parseBalanceUsd(errorText);
-  const billingTo = accountSettingsTarget({ tab: 'billing', accountId });
   const title = tHardcodedUi.raw(
     'componentsSessionSessionErrorBanner.line58JsxAttrTitleYouRanOutOfCredits',
   );
+  // Every action opens the billing dialog over the session, on the view this
+  // account's state calls for; closing it leaves the session as it was.
+  const openBilling = (autoTopup?: boolean) =>
+    openUpgradeDialog({
+      ...billingDialogArgs(resolveBillingState(accountState), accountState, accountId ?? undefined, tI18nComplete),
+      trigger: 'turn_error_card',
+      autoTopup,
+    });
 
   return (
     <ErrorRow role="status" className={className}>
-      <StatusTile tone="warning" className={TILE_CENTERED}>
+      {/* An empty wallet stops every run: red, where a low balance is orange. */}
+      <StatusTile tone="error">
         <StatusGlyph icon={CreditCardIcon} />
       </StatusTile>
+      {/* The actions sit under the text, so the sentence keeps the full width
+          of the row at every size. */}
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="w-full text-pretty wrap-anywhere">{title}</ItemTitle>
         {/* The balance is the one number the user needs; when the message has
@@ -224,33 +246,32 @@ function InsufficientCreditsCard({
             ? tI18nComplete('text03217276a5f1', { value0: formatUsdAsCredits(balanceUsd, { locale }) })
             : errorText}
         </ItemDescription>
+        {mayManageBilling ? (
+          <ItemActions className={CARD_ACTIONS}>
+            <Button className="active:scale-[0.96]" onClick={() => openBilling()}>
+              {mayTopUp
+                ? tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')
+                : tI18nComplete.raw('text39b7ec1e8402')}
+            </Button>
+            {mayTopUp && !accountState?.auto_topup?.enabled ? (
+              <Button variant="outline" className="active:scale-[0.96]" onClick={() => openBilling(true)}>
+                {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
+              </Button>
+            ) : null}
+          </ItemActions>
+        ) : accountState ? (
+          <>
+            <ItemDescription className="text-xs">
+              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.askOwnerToAddCredits')}
+            </ItemDescription>
+            {accountId ? (
+              <ItemActions className={CARD_ACTIONS}>
+                <AskOwnerForCreditsButton accountId={accountId} />
+              </ItemActions>
+            ) : null}
+          </>
+        ) : null}
       </ItemContent>
-      {mayManageBilling ? (
-        <ItemActions className={ROW_ACTIONS}>
-          <Button asChild className="active:scale-[0.96]">
-            <HubLink to={billingTo}>
-              <LightningIcon className="size-3.5 shrink-0" />
-              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
-            </HubLink>
-          </Button>
-          <Button asChild variant="outline" className="active:scale-[0.96]">
-            <HubLink to={billingTo}>
-              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')}
-            </HubLink>
-          </Button>
-        </ItemActions>
-      ) : accountState ? (
-        <>
-          <ItemDescription className="text-xs">
-            {tHardcodedUi.raw('componentsSessionSessionErrorBanner.askOwnerToAddCredits')}
-          </ItemDescription>
-          {accountId ? (
-            <ItemActions className={ROW_ACTIONS}>
-              <AskOwnerForCreditsButton accountId={accountId} />
-            </ItemActions>
-          ) : null}
-        </>
-      ) : null}
     </ErrorRow>
   );
 }
