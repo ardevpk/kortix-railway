@@ -2,6 +2,7 @@
 
 import type { FileSource } from '../viewer';
 import { downloadFile, saveFile, uploadFile } from '../../internal/files/runtime-files';
+import { volumeBlobVersion } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from './hooks';
 import { useBinaryBlob } from './hooks/use-binary-blob';
 import { useMediaStream } from './hooks/use-media-stream';
@@ -41,4 +42,5 @@ export const volumeFileSource: FileSource = {
   bytesOnly: true,
   editablePreview: true,
   save: (filePath, file, revision) => saveFile(filePath, file, revision),
+  versionOf: volumeBlobVersion,
 };

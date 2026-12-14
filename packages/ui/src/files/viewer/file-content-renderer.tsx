@@ -291,13 +291,17 @@ export function FileContentRenderer({
   // The table has no lines: a jump to a line (a content-search match) opens
   // CSV and TSV in the code editor.
   const csvAsTable = fileCategory === 'csv' && !targetLine;
+  // `draft`: the bytes the editor's draft was made from; a source that knows their version saves on it, so a newer
+  // file (a background read, an agent's write) is refused instead of overwritten.
   const saveThroughSource = useCallback(
-    (file: File) =>
+    (file: File, draft?: Blob | null) =>
       source.save
-        ? source.save(filePath, file)
+        ? source.save(filePath, file, draft ? source.versionOf?.(draft) : undefined)
         : source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined),
     [source, filePath],
   );
+  // The SQLite viewer reloads its database whenever these bytes change, so its draft is made from them.
+  const saveDatabase = useCallback((file: File) => saveThroughSource(file, rawBlob), [saveThroughSource, rawBlob]);
   // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
   const workbookEditable =
     editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
@@ -321,7 +325,7 @@ export function FileContentRenderer({
   const saveWorkbook = useCallback(
     async (bytes: Uint8Array<ArrayBuffer>) => {
       try {
-        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }));
+        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }), shownWorkbook.blob);
         successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
       } catch (err) {
         errorToast(
@@ -332,7 +336,7 @@ export function FileContentRenderer({
         throw err;
       }
     },
-    [saveThroughSource, fileName, tHardcodedUi, tI18nHardcoded],
+    [saveThroughSource, shownWorkbook.blob, fileName, tHardcodedUi, tI18nHardcoded],
   );
 
   // ---------------------------------------------------------------------------
@@ -545,7 +549,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 readOnly={readOnly}
-                {...(bytesOnly ? { bytes: rawBlob, onSave: saveThroughSource } : {})}
+                {...(bytesOnly ? { bytes: rawBlob, onSave: saveDatabase } : {})}
               />
             </Suspense>
           )}

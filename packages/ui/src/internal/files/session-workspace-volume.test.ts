@@ -14,6 +14,7 @@ const boxCalls: string[] = [];
 /** Paths the volume refuses a create-only write at (409, taken). */
 const taken = new Set<string>();
 let refuseWritesAsStarted = false;
+let reads = 0;
 
 const realSdk = await import('@kortix/sdk');
 const { ApiError, WORKSPACE_VOLUME_MOUNTED_CODE } = realSdk;
@@ -37,7 +38,8 @@ mock.module('@kortix/sdk', () => ({
   },
   readWorkspaceVolumeFile: async (_p: string, _s: string, path: string) => {
     volumeCalls.push(`read ${path}`);
-    return { blob: new Blob(['hi'], { type: 'application/octet-stream' }), version: '"v1"' };
+    // Each read finds a newer version: another writer saved in between.
+    return { blob: new Blob(['hi'], { type: 'application/octet-stream' }), version: `"v${++reads}"` };
   },
   writeWorkspaceVolumeFile: async (_p: string, _s: string, path: string, body: Blob, options: { overwrite?: boolean; ifMatch?: string }) => {
     if (options.overwrite === false && taken.has(path)) throw new ApiError('taken', { status: 409 });
@@ -60,7 +62,7 @@ mock.module('@kortix/sdk', () => ({
 }));
 
 const { setSessionDriveFilesScope } = await import('./session-drive-files');
-const { ownerVolumeForRead, WorkspaceVolumeBusyError, WorkspaceVolumeTooLargeError } = await import('./session-workspace-volume');
+const { ownerVolumeForRead, volumeBlobVersion, WorkspaceVolumeBusyError, WorkspaceVolumeTooLargeError } = await import('./session-workspace-volume');
 const files = await import('./runtime-files');
 
 let undo: (() => void) | null = null;
@@ -71,6 +73,7 @@ afterEach(() => {
   boxCalls.length = 0;
   taken.clear();
   refuseWritesAsStarted = false;
+  reads = 0;
 });
 
 function openSession(state: Volume | Error) {
@@ -227,19 +230,17 @@ describe('session workspace volume routing', () => {
     expect(boxCalls).toEqual(['write /workspace/other.md']);
   });
 
-  test('a binary editor saves without naming a version: the save carries the version its bytes were read at, then the one it wrote', async () => {
+  test('a binary editor saves on the version of the bytes its draft was made from, not a newer read of the same path', async () => {
     openSession({ box: 'stopped', writable: true });
-    await files.readFileAsBlob('/workspace/data.sqlite');
-    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([1, 2])]));
-    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([3])]));
-    expect(volumeCalls).toEqual([
-      'read /workspace/data.sqlite',
-      'write /workspace/data.sqlite overwrite=true if-match="v1"',
-      'write /workspace/data.sqlite overwrite=true if-match="v2"',
-    ]);
-    // Bytes read from the volume never become an unconditional box write once the computer started.
+    const draft = await files.readFileAsBlob('/workspace/data.sqlite');
+    // A background read replaces the preview with a newer version; the draft keeps its own bytes.
+    const newer = await files.readFileAsBlob('/workspace/data.sqlite');
+    expect([volumeBlobVersion(draft), volumeBlobVersion(newer)]).toEqual(['"v1"', '"v2"']);
+    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([1, 2])]), volumeBlobVersion(draft));
+    expect(volumeCalls.at(-1)).toBe('write /workspace/data.sqlite overwrite=true if-match="v1"');
+    // Those bytes never become an unconditional box write once the computer started.
     volume = { box: 'running', writable: false };
-    await expect(files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([4])]))).rejects.toMatchObject({ code: 'file_changed' });
+    await expect(files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([4])]), volumeBlobVersion(draft))).rejects.toMatchObject({ code: 'file_changed' });
     expect(boxCalls).toEqual([]);
   });
 });

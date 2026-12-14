@@ -299,4 +299,41 @@ describe('spreadsheet editing in the file viewer', () => {
     expect(gridMounts).toBe(2);
     await act(async () => view?.unmount());
   });
+
+  test('a dirty grid saves on the version of the bytes it was opened from, even after a newer read arrived', async () => {
+    const v1 = new Blob([new Uint8Array([80, 75, 3, 4, 1])]);
+    const v2 = new Blob([new Uint8Array([80, 75, 3, 4, 2])]);
+    const versions = new Map<Blob, string>([[v1, '"v1"'], [v2, '"v2"']]);
+    let current = v1;
+    const saves: Array<string | undefined> = [];
+    const source: FileSource = {
+      ...sourceWith(async () => undefined),
+      useBinaryBlob: () => ({ blobUrl: 'blob:x', blob: current, isLoading: false, error: null }),
+      save: async (_path, _file, revision) => {
+        saves.push(revision);
+      },
+      versionOf: (blob) => versions.get(blob),
+    };
+    xlsx.length = 0;
+    let view: ReactTestRenderer | null = null;
+    const tree = () => (
+      <FileSourceProvider value={source}>
+        <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook />
+      </FileSourceProvider>
+    );
+    await act(async () => {
+      view = create(tree());
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    // The grid has unsaved edits; then a background read brings a newer version of the file.
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+    current = v2;
+    await act(async () => view?.update(tree()));
+    expect(xlsx.at(-1)?.blob).toBe(v1);
+    await act(async () => {
+      await xlsx.at(-1)?.onSave?.(new Uint8Array([9]));
+    });
+    await act(async () => view?.unmount());
+    expect(saves).toEqual(['"v1"']);
+  });
 });
