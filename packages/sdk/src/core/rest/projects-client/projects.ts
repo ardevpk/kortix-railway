@@ -186,6 +186,8 @@ export type FeatureFlagKey =
   | 'artifact_feature_flag'
   /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
   | 'canvas'
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan under Providers → Google and runs Gemini models on it, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  | 'google_ai_ultra'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -270,6 +272,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'untrusted_sessions',
   'artifact_feature_flag',
   'canvas',
+  'google_ai_ultra',
 ] as const;
 
 /**
