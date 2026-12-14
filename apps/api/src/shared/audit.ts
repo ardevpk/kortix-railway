@@ -568,11 +568,29 @@ export async function runAuditedTransaction<T>(
  * null when the request did not authenticate with an agent-session token.
  * Never throws: audit enrichment must not fail the audited request.
  */
-async function agentAttributionForSnapshot(
+export async function agentAttributionForSnapshot(
   snapshot: HonoIdentitySnapshot,
 ): Promise<AgentAuditAttribution | null> {
   const actor = snapshot.actor as Actor | undefined;
   const credential = actor?.credential;
+  // A session token that names no service account (My Kortix while its person
+  // drives it) is still an agent: the row names the agent, its session and
+  // the person it acts for. The token user stays the actor: it IS the authority.
+  if (credential?.kind === 'pat' && snapshot.sessionIdVar) {
+    try {
+      return await resolveAgentAuditAttribution({
+        sessionId: snapshot.sessionIdVar,
+        serviceAccountId: null,
+        agentName: null,
+        agentPrincipal: false,
+        tokenUserId: snapshot.tokenUserId,
+        onBehalfOfUserId: snapshot.onBehalfOfUserIdVar ?? null,
+      });
+    } catch (error) {
+      console.error('[audit] agent attribution failed:', error);
+      return null;
+    }
+  }
   if (!credential || credential.kind !== 'agent_session') return null;
   // A bot key acts as its service account and names no agent: it audits like
   // the bot's own bearer (actor = the service account).
