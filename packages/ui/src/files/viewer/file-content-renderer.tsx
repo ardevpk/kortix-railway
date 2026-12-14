@@ -31,7 +31,7 @@ import {
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
 } from '@phosphor-icons/react';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
@@ -292,12 +292,18 @@ export function FileContentRenderer({
   // CSV and TSV in the code editor.
   const csvAsTable = fileCategory === 'csv' && !targetLine;
   // `draft`: the bytes the editor's draft was made from; a source that knows their version saves on it, so a newer
-  // file (a background read, an agent's write) is refused instead of overwritten.
+  // file (a background read, an agent's write) is refused instead of overwritten. A save that answers the version
+  // it wrote moves this draft's condition to it, so the next save of the same draft does not conflict with itself.
+  const savedDraft = useRef<{ draft: Blob; revision: string } | null>(null);
   const saveThroughSource = useCallback(
-    (file: File, draft?: Blob | null) =>
-      source.save
-        ? source.save(filePath, file, draft ? source.versionOf?.(draft) : undefined)
-        : source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined),
+    async (file: File, draft?: Blob | null) => {
+      if (!source.save) return source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined);
+      const revision = draft && savedDraft.current?.draft === draft ? savedDraft.current.revision : draft ? source.versionOf?.(draft) : undefined;
+      const result = await source.save(filePath, file, revision);
+      const written = result && typeof result === 'object' && 'revision' in result ? result.revision : undefined;
+      if (draft && typeof written === 'string') savedDraft.current = { draft, revision: written };
+      return result;
+    },
     [source, filePath],
   );
   // The SQLite viewer reloads its database whenever these bytes change, so its draft is made from them.

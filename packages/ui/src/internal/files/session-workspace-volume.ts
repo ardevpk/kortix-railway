@@ -221,13 +221,17 @@ export async function readVolumeContent(v: SessionWorkspaceVolume, filePath: str
   return version ? { ...content, revision: version } : content;
 }
 
-/** Save over the exact path, only while the file is still at `revision`: a file changed since answers 409 `file_changed`. */
-export async function saveVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, revision?: string): Promise<{ path: string; size: number }> {
+/**
+ * Save over the exact path, only while the file is still at `revision`: a file
+ * changed since answers 409 `file_changed`. Answers the version it wrote, in
+ * the read's ETag form, for the next save of the same draft.
+ */
+export async function saveVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, revision?: string): Promise<{ path: string; size: number; revision?: string }> {
   const written = await writeWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath, content, {
     overwrite: true,
     ...(revision ? { ifMatch: revision } : {}),
   });
-  return { path: written.path, size: written.size };
+  return { path: written.path, size: written.size, ...(written.version ? { revision: `"${written.version.replace(/^"|"$/g, '')}"` } : {}) };
 }
 
 export async function writeVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, overwrite: boolean): Promise<{ path: string; size: number }> {

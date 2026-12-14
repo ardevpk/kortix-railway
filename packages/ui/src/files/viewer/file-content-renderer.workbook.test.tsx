@@ -336,4 +336,39 @@ describe('spreadsheet editing in the file viewer', () => {
     await act(async () => view?.unmount());
     expect(saves).toEqual(['"v1"']);
   });
+
+  test('two saves of the same draft: the second names the version the first wrote, never a false conflict with itself', async () => {
+    const v1 = new Blob([new Uint8Array([80, 75, 3, 4, 1])]);
+    const saves: Array<string | undefined> = [];
+    let written = 1;
+    const source: FileSource = {
+      ...sourceWith(async () => undefined),
+      useBinaryBlob: () => ({ blobUrl: 'blob:x', blob: v1, isLoading: false, error: null }),
+      save: async (_path, _file, revision) => {
+        saves.push(revision);
+        written += 1;
+        return { revision: `"v${written}"` };
+      },
+      versionOf: (blob) => (blob === v1 ? '"v1"' : undefined),
+    };
+    xlsx.length = 0;
+    let view: ReactTestRenderer | null = null;
+    await act(async () => {
+      view = create(
+        <FileSourceProvider value={source}>
+          <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook />
+        </FileSourceProvider>,
+      );
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    for (const edit of [1, 2]) {
+      await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+      await act(async () => {
+        await xlsx.at(-1)?.onSave?.(new Uint8Array([edit]));
+      });
+      await act(async () => xlsx.at(-1)?.onUnsavedChange?.(false));
+    }
+    await act(async () => view?.unmount());
+    expect(saves).toEqual(['"v1"', '"v2"']);
+  });
 });

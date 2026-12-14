@@ -99,7 +99,9 @@ export interface FileSource {
   editablePreview?: boolean;
   /**
    * Resolves {@link FILE_SAVE_SUGGESTED} when the write saved nothing and went
-   * to a person as a suggestion, which the source announced itself.
+   * to a person as a suggestion, which the source announced itself. May
+   * resolve `{ revision }`: the version it wrote, the condition of the next
+   * save of the same draft.
    */
   save?: (filePath: string, file: File, revision?: string) => Promise<unknown>;
   /**

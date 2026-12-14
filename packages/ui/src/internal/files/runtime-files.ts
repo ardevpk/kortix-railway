@@ -178,12 +178,12 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
  * with a `revision` never falls back to the box, whose write cannot carry the
  * condition: a computer that started since the read answers 409 `file_changed`
  * (reload, then save). Without one, through the box while it runs, as
- * `writeFile` does.
+ * `writeFile` does. A volume save answers the version it wrote (`revision`).
  */
-export async function saveFile(filePath: string, content: Blob | File, revision?: string): Promise<WriteFileResult> {
+export async function saveFile(filePath: string, content: Blob | File, revision?: string): Promise<WriteFileResult & { revision?: string }> {
   const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const saved = await saveVolumeFile(v, filePath, content, revision);
-    return { path: saved.path, bytes: saved.size };
+    return { path: saved.path, bytes: saved.size, ...(saved.revision ? { revision: saved.revision } : {}) };
   } : null;
   return viaVolumeOrBox(filePath, viaVolume, revision ? null : () => writeSandboxFile(filePath, content));
 }

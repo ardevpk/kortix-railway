@@ -236,8 +236,10 @@ describe('session workspace volume routing', () => {
     // A background read replaces the preview with a newer version; the draft keeps its own bytes.
     const newer = await files.readFileAsBlob('/workspace/data.sqlite');
     expect([volumeBlobVersion(draft), volumeBlobVersion(newer)]).toEqual(['"v1"', '"v2"']);
-    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([1, 2])]), volumeBlobVersion(draft));
+    const saved = await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([1, 2])]), volumeBlobVersion(draft));
     expect(volumeCalls.at(-1)).toBe('write /workspace/data.sqlite overwrite=true if-match="v1"');
+    // The version it wrote, in the read's ETag form: the next save's condition.
+    expect(saved.revision).toBe('"v2"');
     // Those bytes never become an unconditional box write once the computer started.
     volume = { box: 'running', writable: false };
     await expect(files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([4])]), volumeBlobVersion(draft))).rejects.toMatchObject({ code: 'file_changed' });
