@@ -42,7 +42,7 @@ mock.module('@kortix/sdk', () => ({
   writeWorkspaceVolumeFile: async (_p: string, _s: string, path: string, body: Blob, options: { overwrite?: boolean; ifMatch?: string }) => {
     if (options.overwrite === false && taken.has(path)) throw new ApiError('taken', { status: 409 });
     await volumeWrite(`write ${path} overwrite=${options.overwrite}${options.ifMatch ? ` if-match=${options.ifMatch}` : ''}`);
-    return { path, size: body.size };
+    return { path, size: body.size, version: 'v2' };
   },
   makeWorkspaceVolumeFolder: async (_p: string, _s: string, path: string) => volumeWrite(`mkdir ${path}`),
   moveWorkspaceVolumeFile: async (_p: string, _s: string, from: string, to: string) => volumeWrite(`move ${from} ${to}`),
@@ -222,8 +222,24 @@ describe('session workspace volume routing', () => {
     refuseWritesAsStarted = true;
     await expect(files.saveFile('/workspace/notes.md', new Blob(['edited']), read.revision)).rejects.toMatchObject({ code: 'file_changed', status: 409 });
     expect(boxCalls).toEqual([]);
-    // Without a version (a plain write) the box still carries it.
-    await files.saveFile('/workspace/notes.md', new Blob(['edited']));
-    expect(boxCalls).toEqual(['write /workspace/notes.md']);
+    // Bytes never read from the volume, no version named (a plain write): the box still carries it.
+    await files.saveFile('/workspace/other.md', new Blob(['edited']));
+    expect(boxCalls).toEqual(['write /workspace/other.md']);
+  });
+
+  test('a binary editor saves without naming a version: the save carries the version its bytes were read at, then the one it wrote', async () => {
+    openSession({ box: 'stopped', writable: true });
+    await files.readFileAsBlob('/workspace/data.sqlite');
+    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([1, 2])]));
+    await files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([3])]));
+    expect(volumeCalls).toEqual([
+      'read /workspace/data.sqlite',
+      'write /workspace/data.sqlite overwrite=true if-match="v1"',
+      'write /workspace/data.sqlite overwrite=true if-match="v2"',
+    ]);
+    // Bytes read from the volume never become an unconditional box write once the computer started.
+    volume = { box: 'running', writable: false };
+    await expect(files.saveFile('/workspace/data.sqlite', new Blob([new Uint8Array([4])]))).rejects.toMatchObject({ code: 'file_changed' });
+    expect(boxCalls).toEqual([]);
   });
 });

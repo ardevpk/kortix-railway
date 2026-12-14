@@ -19,6 +19,7 @@ import {
   makeVolumeFolder,
   moveVolumeFile,
   readVolumeBlob,
+  lastReadVersion,
   readVolumeContent,
   saveVolumeFile,
   uploadVolumeFile,
@@ -172,18 +173,22 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
 
 /**
  * Save an edit over the exact `filePath`. Through the volume, only while the
- * file is still at `revision` (the version it was read at): a file changed
- * since answers 409 `file_changed` and nothing is overwritten. A save with a
- * `revision` never falls back to the box, whose write cannot carry that
+ * file is still at `revision`, or, when none is named (a SQLite or workbook
+ * editor), at the version its bytes were last read at from the volume: a file
+ * changed since answers 409 `file_changed` and nothing is overwritten. Such a
+ * conditional save never falls back to the box, whose write cannot carry the
  * condition: a computer that started since the read answers 409 `file_changed`
- * (reload, then save). Without one, through the box as `writeFile` does.
+ * (reload, then save). A save of bytes never read from the volume goes through
+ * the box while it runs, as `writeFile` does.
  */
 export async function saveFile(filePath: string, content: Blob | File, revision?: string): Promise<WriteFileResult> {
   const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const saved = await saveVolumeFile(v, filePath, content, revision);
     return { path: saved.path, bytes: saved.size };
   } : null;
-  return viaVolumeOrBox(filePath, viaVolume, revision ? null : () => writeSandboxFile(filePath, content));
+  // Read from the volume (a named revision, or the version a binary editor's bytes were read at): conditional.
+  const conditional = !!(revision ?? lastReadVersion(filePath));
+  return viaVolumeOrBox(filePath, viaVolume, conditional ? null : () => writeSandboxFile(filePath, content));
 }
 
 /** Create an empty file; throws `FileExistsError` when anything is at the path. */

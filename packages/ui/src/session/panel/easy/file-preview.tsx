@@ -45,8 +45,7 @@ import {
   fileContentKeys,
   useFeatureFlag,
   useRuntimeConnectionStore,
-  useRuntimeStore,
-} from '@kortix/sdk/react';
+  } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -64,6 +63,7 @@ import {
 } from '../../../files/viewer/viewer-actions';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
+import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
 // `getServerSnapshot` pinned to `getInitialState()` — correct for real SSR
@@ -341,7 +341,7 @@ export function FilePreview({
   // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
   // A computer that does not run while /workspace is its Workspace Volume: previews read the volume's bytes and save in place.
   const fromVolume = useWorkspaceVolumeSource(useServerHealth().parked, { whileRunning: true }) === 'volume';
   const workbookFileSource = useMemo<FileSource>(

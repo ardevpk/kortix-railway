@@ -1,7 +1,7 @@
 'use client';
 
 import { fetchSessionAttachment, isSessionAttachmentRef } from '@kortix/sdk';
-import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
+import { binaryBlobKeys } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { readRuntimeFileWithRetry } from '../../../internal/files/runtime-file-read';
@@ -18,6 +18,7 @@ import {
   sandboxWakingRefetchInterval,
 } from '../../../internal/files/file-read-retry';
 import { useServerHealth } from './use-server-health';
+import { useFilesScope } from './use-files-scope';
 
 // ── Query keys ─────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ export function useBinaryBlob(
   waitedOut: boolean;
 } {
   const imageWait = !!options?.imageWait;
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
   // Asleep, not booting — the re-read below takes the slow lane.
   const { parked } = useServerHealth();
   const stored = isSessionAttachmentRef(filePath);

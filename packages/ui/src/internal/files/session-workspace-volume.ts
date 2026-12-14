@@ -195,23 +195,55 @@ export async function listVolumeFolder(v: SessionWorkspaceVolume, dirPath: strin
   return entries.map((e) => ({ name: e.name, path: e.path, absolute: e.path, type: e.type, ignored: false }));
 }
 
+/**
+ * The version each volume file was last read at, per session and path: the
+ * condition of a save that names none (a SQLite or workbook editor saves the
+ * bytes it read without a revision). Bounded: the oldest reads drop first.
+ */
+const readVersions = new Map<string, string>();
+const READ_VERSIONS_MAX = 500;
+const versionKey = (v: SessionWorkspaceVolume, filePath: string) => `${v.projectId}/${v.sessionId}\0${workspaceVolumePath(filePath) ?? filePath}`;
+function noteReadVersion(v: SessionWorkspaceVolume, filePath: string, version: string | null) {
+  const key = versionKey(v, filePath);
+  readVersions.delete(key);
+  if (!version) return;
+  readVersions.set(key, version);
+  if (readVersions.size > READ_VERSIONS_MAX) readVersions.delete(readVersions.keys().next().value ?? '');
+}
+
+/** The version the open session last read `filePath` at from its volume, if any. */
+export function lastReadVersion(filePath: string): string | undefined {
+  const scope = sessionFilesScope();
+  return scope ? readVersions.get(versionKey(scope, filePath)) : undefined;
+}
+
 export async function readVolumeBlob(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<Blob> {
-  return typedDriveBlob((await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal)).blob, filePath);
+  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal);
+  noteReadVersion(v, filePath, version);
+  return typedDriveBlob(blob, filePath);
 }
 
 /** A file's content as the viewer reads it, with the version it is: the `revision` a save names. */
 export async function readVolumeContent(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<FileContent> {
   const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal);
+  noteReadVersion(v, filePath, version);
   const content = await blobToFileContent(typedDriveBlob(blob, filePath));
   return version ? { ...content, revision: version } : content;
 }
 
-/** Save over the exact path, only while the file is still at `revision`: a file changed since answers 409 `file_changed`. */
+/**
+ * Save over the exact path, only while the file is still at `revision`, or
+ * at the version it was last read at when none is named: a file changed since
+ * answers 409 `file_changed`. The saved version becomes the next save's condition.
+ */
 export async function saveVolumeFile(v: SessionWorkspaceVolume, filePath: string, content: Blob, revision?: string): Promise<{ path: string; size: number }> {
+  const expected = revision ?? readVersions.get(versionKey(v, filePath));
   const written = await writeWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath, content, {
     overwrite: true,
-    ...(revision ? { ifMatch: revision } : {}),
+    ...(expected ? { ifMatch: expected } : {}),
   });
+  // Platinum's ETag is its version in quotes.
+  noteReadVersion(v, filePath, written.version ? `"${written.version.replace(/^"|"$/g, '')}"` : null);
   return { path: written.path, size: written.size };
 }
 
