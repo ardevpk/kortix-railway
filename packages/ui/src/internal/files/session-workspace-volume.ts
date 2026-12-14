@@ -1,21 +1,21 @@
 'use client';
 
 /**
- * The open session's /workspace files through its Workspace Volume, while its
- * computer does not run.
+ * The open session's /workspace files through its Workspace Volume.
  *
  * Every box of a session mounts the session's Workspace Volume at /workspace
  * (`GET /projects/:p/sessions/:s/workspace-volume` names it). Through the box,
  * a read of a stopped computer answers 503 and a write wakes it. Through the
- * volume, neither needs the computer. So while the session's computer is
- * stopped, failed or never started, the workspace file client
- * (`runtime-files.ts`) reads and writes here, and while it runs, through the
- * box as before: the running box holds the live copy.
+ * volume, neither needs the computer. So the workspace file client
+ * (`runtime-files.ts`) reads here whatever the computer does (the API commits
+ * a running box's writes before a read), and writes here while the computer
+ * is stopped, failed or never started; while it runs, writes go through the
+ * box, which holds the live copy.
  *
- * A read uses the volume's state as of the last 5 s; a write asks again first.
- * A read the box answers "not ready" (the computer stopped since) asks again
- * and goes to the volume. A write the API refuses because the computer started
- * meanwhile (409 `workspace_volume_mounted`) goes through the box.
+ * A write asks the volume's state fresh. A write the API refuses because the
+ * computer started meanwhile (409 `workspace_volume_mounted`) goes through the
+ * box, unless it is a save on a version read from the volume (409
+ * `file_changed`: reload, then save).
  */
 
 import {

@@ -61,6 +61,7 @@ import {
 } from '../../drives/volumes';
 import { recordedWorkspaceVolume, WORKSPACE_VOLUME_MOUNT, type WorkspaceVolume } from '../../platform/services/workspace-volume';
 import { db } from '../../shared/db';
+import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
 
 /**
@@ -176,10 +177,10 @@ function volumeOf(sessionId: string, sessionMetadata: unknown): WorkspaceVolume 
   return volume;
 }
 
+type CommitSlot = { startedAt: number; running: Promise<void>; next?: Promise<void> };
 // replica-local: per volume, the commit in flight (and when it started) and the
 // one queued after it, so reads that overlap on this process share commits;
 // another process commits for its own reads.
-type CommitSlot = { startedAt: number; running: Promise<void>; next?: Promise<void> };
 const commits = new Map<string, CommitSlot>();
 
 /** Start a commit of the volume; it is the one in flight until it settles. */
@@ -195,18 +196,18 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
 
 /**
  * Commit a running box's writes so a read sees them. The read waits for a
- * commit that started after the read began: reads that start together share
- * one, and a read that finds an older commit in flight (it may predate the
- * box's newest write) joins the one queued after it, which every such read
- * shares. A commit that fails fails the read with its refusal (a 503): the
- * volume's older snapshot is never answered as the current files.
+ * commit that started after its request arrived (`requestedAt`, a
+ * `performance.now()` time): reads that arrive together share one, and a read
+ * that finds an older commit in flight (it may predate the box's newest write)
+ * joins the one queued after it, which every such read shares. A commit that
+ * fails fails the read with its refusal (a 503): the volume's older snapshot
+ * is never answered as the current files.
  */
-async function freshen(sessionId: string, volume: WorkspaceVolume): Promise<void> {
-  const began = performance.now();
+async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
   if ((await readBoxState(sessionId)) !== 'running') return;
   const slot = commits.get(volume.name);
   if (!slot) return startCommit(volume);
-  if (slot.startedAt >= began) return slot.running;
+  if (slot.startedAt >= requestedAt) return slot.running;
   const next = () => startCommit(volume);
   slot.next ??= slot.running.then(next, next);
   return slot.next;
@@ -272,10 +273,10 @@ interface WorkspaceFileEntry {
 const HIDDEN_AT_ROOT = new Set(['/lost+found']);
 const LIST_TIMEOUT_MS = 30_000;
 
-export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined): Promise<WorkspaceFileEntry[]> {
+export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, requestedAt: number): Promise<WorkspaceFileEntry[]> {
   const volume = volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: true });
-  await freshen(sessionId, volume);
+  await freshen(sessionId, volume, requestedAt);
   let entries;
   try {
     // A signal skips the Files listing memo: a box that stopped a moment ago saved files a memoized listing lacks.
@@ -297,10 +298,10 @@ export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unk
     .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
 }
 
-export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, range?: string): Promise<{ path: string; response: Response }> {
+export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, requestedAt: number, range?: string): Promise<{ path: string; response: Response }> {
   const volume = volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: false });
-  await freshen(sessionId, volume);
+  await freshen(sessionId, volume, requestedAt);
   return { path, response: await readVolumeFile(storage(volume), path, range) };
 }
 
@@ -318,10 +319,13 @@ export async function writeWorkspaceFile(
   sessionMetadata: unknown,
   rawPath: string | undefined,
   body: Uint8Array<ArrayBuffer>,
-  opts: { overwrite: boolean; ifMatch?: string },
+  opts: { overwrite: boolean; ifMatch?: string; mime?: string },
 ): Promise<{ path: string; size: number; version?: string }> {
   const path = volumePath(rawPath, { allowRoot: false });
-  const written = await writeVolumeFile(await writableVolume(sessionId, sessionMetadata), path, body, opts);
+  // The upload type policy judges the path the bytes land at (`a.exe/` lands at `a.exe`).
+  assertUploadType({ surface: 'workspace_file', filename: mountPath(path), mime: opts.mime, head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
+  const { overwrite, ifMatch } = opts;
+  const written = await writeVolumeFile(await writableVolume(sessionId, sessionMetadata), path, body, { overwrite, ...(ifMatch ? { ifMatch } : {}) });
   return { path: mountPath(path), size: written.size, ...(written.version ? { version: written.version } : {}) };
 }
 
@@ -335,6 +339,8 @@ export async function moveWorkspaceFile(sessionId: string, sessionMetadata: unkn
   const from = volumePath(rawFrom, { allowRoot: false });
   const to = volumePath(rawTo, { allowRoot: false });
   if (to === from || to.startsWith(`${from}/`)) throw new WorkspaceVolumeFilesError(400, 'invalid_move', 'A folder cannot move into itself');
+  // A checked file is not renamed to a name the upload type policy refuses, as the box's rename is checked.
+  assertUploadName({ surface: 'workspace_file', filename: mountPath(to) });
   await moveVolumeFile(await writableVolume(sessionId, sessionMetadata), from, to);
   return { from: mountPath(from), to: mountPath(to) };
 }

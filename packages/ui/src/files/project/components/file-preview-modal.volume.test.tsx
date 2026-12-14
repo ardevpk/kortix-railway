@@ -7,10 +7,10 @@ import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { setSessionDriveFilesScope } from '../../../internal/files/session-drive-files';
 
 /**
- * The file panel's viewer of a session whose /workspace is its Workspace Volume (KRTX-5763): the real explorer
- * wrapper, the sandbox explorer source, the production volume source, the real SqliteRenderer on real sql.js. Only
+ * The Files panel's preview of a session whose /workspace is its Workspace Volume (KRTX-5763): the real explorer
+ * preview, the sandbox explorer source, the production volume source, the real SqliteRenderer on real sql.js. Only
  * HTTP storage and the grid are synthetic. A computer that starts while the database holds unsaved edits swaps the
- * explorer's source (volume → box); the viewer keeps the source the edits were opened from until they are saved or
+ * explorer's source (volume → box); the preview keeps the source the edits were opened from until they are saved or
  * discarded, so it neither remounts nor reloads them away.
  */
 const host = (tag: string) =>
@@ -38,7 +38,8 @@ mock.module('sql.js', () => ({ default: async () => SQL }));
 
 const permissions = await import('../../../internal/lib/use-project-can');
 mock.module('../../../internal/lib/use-project-can', () => ({ ...permissions, useProjectCan: () => ({ allowed: true, isLoading: false }) }));
-const { FileContentRenderer: PanelRenderer } = await import('./file-content-renderer');
+const { ExplorerFilePreview } = await import('./file-preview-modal');
+const { useFilesStore } = await import('../../../internal/stores/files-store');
 const { FileExplorerSourceProvider } = await import('../explorer-source');
 const { sandboxExplorerSource } = await import('../../runtime/sandbox-explorer-source');
 const { SessionIdsProvider } = await import('../../../providers/session-ids');
@@ -93,6 +94,7 @@ function volume() {
 async function openViewer() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const undoScope = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+  useFilesStore.getState().openFile(PATH);
   let view: ReactTestRenderer | null = null;
   await act(async () => {
     view = create(
@@ -100,7 +102,7 @@ async function openViewer() {
         <SessionIdsProvider projectId="p1" sessionId="s1">
           <ProjectFilesProvider value={{ projectId: 'p1', ref: 's1' }}>
             <FileExplorerSourceProvider value={sandboxExplorerSource}>
-              <PanelRenderer filePath={PATH} showHeader={false} />
+              <ExplorerFilePreview embedded />
             </FileExplorerSourceProvider>
           </ProjectFilesProvider>
         </SessionIdsProvider>

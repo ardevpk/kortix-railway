@@ -73,6 +73,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
   onPrev: () => void;
   /** Data access for the file body + the toolbar download button. */
   source: FileSource;
+  /** Whether the open file holds unsaved edits (the host can keep its source while it does). */
+  onUnsavedChange?: (unsaved: boolean) => void;
   /** Feature-specific history popover (worded "commits" vs "checkpoints"). */
   HistoryContent: ComponentType<{ filePath: string; onClose: () => void }>;
   /** Renders the file-type icon (kept as a prop so this module stays decoupled). */
@@ -143,10 +145,18 @@ export function FilePreviewModal({
   historyLabel = "History",
   embedded = false,
   targetLine = null,
+  onUnsavedChange,
 }: FilePreviewModalProps) {
   const tI18nHardcoded = useTranslations("hardcodedUi");
   const isOpen = panelMode === "viewer" && !!selectedFilePath;
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  const setDirty = useCallback(
+    (unsaved: boolean) => {
+      setDirtyState(unsaved);
+      onUnsavedChange?.(unsaved);
+    },
+    [onUnsavedChange],
+  );
   const leave = (action: () => void) => {
     if (dirty && !window.confirm('Discard unsaved changes?')) return;
     setDirty(false);

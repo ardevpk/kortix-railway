@@ -399,9 +399,17 @@ describe('session workspace volume', () => {
       headers: { 'content-type': 'application/octet-stream' },
     });
     expect(refused.status).toBe(415);
+    // The path the bytes land at is judged: a trailing slash names the same file.
+    const trailing = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/tool.exe/' })}`, {
+      method: 'PUT',
+      body: 'plain text',
+      headers: { 'content-type': 'text/plain' },
+    });
+    expect(trailing.status).toBe(415);
     // A checked file is not renamed to a refused name either.
-    const renamed = await post(ownerSecret, s, '/files/move', { from: '/workspace/notes.txt', to: '/workspace/notes.exe' });
-    expect(renamed.status).toBe(415);
+    for (const to of ['/workspace/notes.exe', '/workspace/notes.exe/', 'notes.exe//']) {
+      expect((await post(ownerSecret, s, '/files/move', { from: '/workspace/notes.txt', to })).status).toBe(415);
+    }
     expect(writes()).toEqual([]);
   });
 

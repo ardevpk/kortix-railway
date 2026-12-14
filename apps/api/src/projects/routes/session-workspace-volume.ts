@@ -4,7 +4,6 @@ import { MAX_DRIVE_REQUEST_BYTES } from '../../drives/limits';
 import { DriveStorageError } from '../../drives/volumes';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
-import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser } from '../lib/access';
@@ -144,10 +143,11 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       responses: { 200: json(z.object({ entries: z.array(EntrySchema) }), 'Folder entries'), ...ERRORS },
     }),
     async (c) => {
+      const requestedAt = performance.now();
       const s = await sessionFor(c, false);
       if (isRefusal(s)) return refuse(c, s);
       try {
-        return c.json({ entries: await listWorkspaceFiles(s.sessionId, s.metadata, c.req.query('path')) }, 200);
+        return c.json({ entries: await listWorkspaceFiles(s.sessionId, s.metadata, c.req.query('path'), requestedAt) }, 200);
       } catch (err) {
         return refuse(c, refusalOf(err));
       }
@@ -168,10 +168,11 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       },
     }),
     async (c) => {
+      const requestedAt = performance.now();
       const s = await sessionFor(c, false);
       if (isRefusal(s)) return refuse(c, s);
       try {
-        const { path, response } = await readWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), c.req.header('range') ?? undefined);
+        const { path, response } = await readWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), requestedAt, c.req.header('range') ?? undefined);
         const headers = new Headers({ 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
         for (const h of ['content-length', 'content-range', 'etag', 'accept-ranges']) {
           const value = response.headers.get(h);
@@ -209,11 +210,10 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       if (Number.isFinite(declared) && declared > MAX_DRIVE_REQUEST_BYTES) return refuse(c, tooLarge);
       const body = new Uint8Array(await c.req.arrayBuffer());
       if (body.byteLength > MAX_DRIVE_REQUEST_BYTES) return refuse(c, tooLarge);
-      const path = c.req.query('path') ?? '';
-      assertUploadType({ surface: 'workspace_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
       const ifMatch = c.req.header('if-match');
+      const mime = c.req.header('content-type');
       try {
-        return c.json(await writeWorkspaceFile(s.sessionId, s.metadata, path, body, { overwrite: c.req.query('overwrite') !== 'false', ...(ifMatch ? { ifMatch } : {}) }), 200);
+        return c.json(await writeWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), body, { overwrite: c.req.query('overwrite') !== 'false', ...(ifMatch ? { ifMatch } : {}), ...(mime ? { mime } : {}) }), 200);
       } catch (err) {
         return refuse(c, refusalOf(err));
       }
@@ -253,8 +253,6 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       const s = await sessionFor(c, true);
       if (isRefusal(s)) return refuse(c, s);
       const { from, to } = c.req.valid('json');
-      // A checked file must not be renamed to a name the upload policy refuses (as the box's rename is checked).
-      assertUploadName({ surface: 'workspace_file', filename: to });
       try {
         return c.json(await moveWorkspaceFile(s.sessionId, s.metadata, from, to), 200);
       } catch (err) {

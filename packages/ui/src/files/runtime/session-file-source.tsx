@@ -25,8 +25,8 @@ export const NO_OWNER: FileOwner = { projectId: '', sessionId: '' };
 
 /**
  * Read-only live bytes from an explicit session. Never starts or adopts its
- * runtime: while its computer does not run, the bytes come from its Workspace
- * Volume.
+ * runtime: the bytes come from its Workspace Volume when it has one, whatever
+ * its computer does.
  */
 export function useSessionFileSource(owner: FileOwner): FileSource {
   const { projectId, sessionId } = owner;
