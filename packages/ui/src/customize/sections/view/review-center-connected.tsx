@@ -1,5 +1,6 @@
 'use client';
 
+import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
  * Review Center wired to live data: fetches the project's review items, maps the
@@ -382,6 +383,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   return (
     <ReviewCenter
       sessionAsks={deckAsks}
+      needsYouRequests={projectId ? <GrantRequestsSection workspaceId={projectId} sessionlessOnly /> : undefined}
       selectedAskId={currentAskId}
       needsYouDeck={
         projectId && deckShows
