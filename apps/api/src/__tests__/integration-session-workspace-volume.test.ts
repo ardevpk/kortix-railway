@@ -35,10 +35,12 @@ const original = {
 const realFetch = globalThis.fetch;
 let calls: Array<{ method: string; path: string; query: string; headers: Headers; body: string }> = [];
 /** Platinum's volume record: its sync mode and live mounts. */
-let volumeInfo: { sync_mode: string; live_mounts: number } = { sync_mode: 'drive', live_mounts: 0 };
+let volumeInfo: { sync_mode: string; live_mounts: number; head_commit_id?: string } = { sync_mode: 'drive', live_mounts: 0 };
 /** Platinum's mounts of the volume and its newest commits, box (`side`) commits included. */
 let mounts: Array<Record<string, unknown>> = [];
 let commits: Array<Record<string, unknown>> = [];
+/** What Platinum's diff from the head answers. */
+let diffChanges: Array<Record<string, unknown>> = [];
 let answer: (path: string, method: string, query: URLSearchParams) => Response | undefined = () => undefined;
 let project: Awaited<ReturnType<typeof seedProject>>;
 let ownerSecret = '';
@@ -97,6 +99,7 @@ beforeAll(async () => {
     if (method === 'GET' && /^\/v1\/volumes\/[^/]+$/.test(url.pathname)) return Response.json({ name: url.pathname.split('/').pop(), type: 'block', region: 'eu-west', ...volumeInfo });
     if (method === 'GET' && url.pathname.endsWith('/mounts')) return Response.json({ mounts });
     if (method === 'GET' && url.pathname.endsWith('/commits')) return Response.json({ commits });
+    if (method === 'GET' && url.pathname.endsWith('/diff')) return Response.json({ changes: diffChanges, next_cursor: null });
     if (method === 'PUT') return Response.json({ path: url.searchParams.get('path'), size: body.length, version: 'v2' });
     return Response.json({});
   }) as typeof fetch;
@@ -123,6 +126,7 @@ beforeEach(() => {
   volumeInfo = { sync_mode: 'drive', live_mounts: 0 };
   mounts = [];
   commits = [];
+  diffChanges = [];
   answer = () => undefined;
   __resetPlatinumSandboxOriginsForTests();
 });
@@ -267,11 +271,25 @@ describe('session workspace volume', () => {
     ];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
 
+    // A box that caught up with the API's writes commits them back and nothing merges: its files equal the head's.
+    commits = [
+      { id: 'vc_box4', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box3', stats: changed },
+      { id: 'vc_api10', kind: 'api', on_head: true, merged_from: [] },
+    ];
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box4' }];
+    volumeInfo = { sync_mode: 'drive', live_mounts: 0, head_commit_id: 'vc_api10' };
+    diffChanges = [];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+    expect(calls.filter((c) => c.path.endsWith('/diff')).at(-1)?.query).toBe('?from=vc_api10&to=vc_box4&limit=10000');
+    // The same commit holding a file the head lacks: refused.
+    diffChanges = [{ path: '/b.txt', change: 'added' }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+
     mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
     mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
-    expect(writes()).toEqual(Array(3).fill(`PUT /v1/volumes/kws-${s}/files/content`));
+    expect(writes()).toEqual(Array(4).fill(`PUT /v1/volumes/kws-${s}/files/content`));
   });
 
   test('a removed box no longer mounts the volume: even a git-mode volume takes writes; one being removed does not', async () => {

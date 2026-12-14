@@ -21,14 +21,16 @@
  *   2026-12-14: a file written, one edited, one renamed and a folder made
  *   while the box was stopped all showed in the resumed box, and stayed);
  * - every write of a box is in the volume: no mount holds unsaved writes, and
- *   each mount's newest commit is merged. A box commits its working copy as a
+ *   each mount's newest commit landed. A box commits its working copy as a
  *   `side` commit on the one before (`base_id`); the merge job lands a mount's
  *   newest one on the head, leaves the older ones it supersedes, and never
  *   merges one that changes nothing (a stop after no change), whose base then
- *   holds the box's writes. The last one merges about a second after the stop
- *   (measured: the mount parked at 1.9 s, the merge landed at 2.5 s); a write
- *   in that window made Platinum keep both versions, the box's as a
- *   `(conflict …)` copy.
+ *   holds the box's writes. A commit whose files equal the head's landed too:
+ *   a box that caught up with the API's writes commits them back, and nothing
+ *   merges (measured: an empty diff from the head, no merge, an empty queue).
+ *   The last one merges about a second after the stop (measured: the mount
+ *   parked at 1.9 s, the merge landed at 2.5 s); a write in that window made
+ *   Platinum keep both versions, the box's as a `(conflict …)` copy.
  */
 import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -42,6 +44,7 @@ import {
   listVolumeMounts,
   type VolumeCommit,
   type VolumeMount,
+  volumeChangesBetween,
   makeVolumeFolder,
   moveVolumeFile,
   readVolumeFile,
@@ -106,28 +109,39 @@ const RECENT_COMMITS = 20;
 /**
  * Whether a write may go to the volume (the header's conditions), from the box
  * state, the volume, its mounts and its newest commits (box commits included).
+ * Answers `true`, `false`, or the newest commits that did not land, whose
+ * files the caller compares with the head's ({@link sameAsHead}) to decide.
  */
 function workspaceVolumeWritable(
   box: WorkspaceBoxState,
   info: { sync_mode?: string; live_mounts?: number },
   mounts: Pick<VolumeMount, 'unsaved' | 'lastCommitId'>[],
   recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from' | 'base_id' | 'stats'>[],
-): boolean {
+): boolean | string[] {
   if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
   if (box !== 'none' && info.sync_mode !== 'drive') return false;
+  if (mounts.some((m) => m.unsaved)) return false;
   const byId = new Map(recent.map((c) => [c.id, c]));
   const merged = new Set(recent.flatMap((c) => (c.on_head ? [c.id, ...(c.merged_from ?? [])] : [])));
-  /** The mount's writes are on the head: its newest commit merged, older than `recent`, or changing nothing on a base that is. */
-  const landed = (id: string | null | undefined): boolean => {
+  /** The commit whose files hold the mount's writes and did not land on the head, or null when they did. */
+  const unlanded = (id: string | null | undefined): string | null => {
     for (let hops = 0; id && hops <= recent.length; hops++) {
       const commit = byId.get(id);
-      if (!commit || merged.has(id)) return true;
-      if ((commit.stats?.changed_paths ?? 1) + (commit.stats?.deleted_paths ?? 1) > 0) return false;
+      if (!commit || merged.has(id)) return null;
+      if ((commit.stats?.changed_paths ?? 1) + (commit.stats?.deleted_paths ?? 1) > 0) return id;
       id = commit.base_id;
     }
-    return !id;
+    return id ?? null;
   };
-  return mounts.every((m) => !m.unsaved && landed(m.lastCommitId));
+  const pending = mounts.map((m) => unlanded(m.lastCommitId)).filter((id): id is string => id !== null);
+  return pending.length === 0 || pending;
+}
+
+/** True when the commit's files equal the head's: nothing between them. */
+async function sameAsHead(at: DriveVolume, head: string | null | undefined, commitId: string): Promise<boolean> {
+  if (!head) return false;
+  for await (const _change of volumeChangesBetween(at, head, commitId, { signal: AbortSignal.timeout(15_000), maxPages: 1 })) return false;
+  return true;
 }
 
 async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {
@@ -157,7 +171,10 @@ async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise
   if (box === 'running') return { box, writable: false };
   const at = storage(volume);
   const [info, mounts, recent] = await Promise.all([getDriveVolume(at), listVolumeMounts(at), listVolumeCommits(at, RECENT_COMMITS, { includeSide: true, signal: AbortSignal.timeout(15_000) })]);
-  return { box, writable: workspaceVolumeWritable(box, info, mounts, recent) };
+  const verdict = workspaceVolumeWritable(box, info, mounts, recent);
+  if (typeof verdict === 'boolean') return { box, writable: verdict };
+  const same = await Promise.all(verdict.map((id) => sameAsHead(at, info.head_commit_id, id)));
+  return { box, writable: same.every(Boolean) };
 }
 
 export async function workspaceVolumeView(sessionId: string, sessionMetadata: unknown): Promise<WorkspaceVolumeView> {
