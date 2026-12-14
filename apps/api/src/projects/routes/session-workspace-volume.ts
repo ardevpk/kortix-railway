@@ -9,7 +9,7 @@ import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { guardSession, sessionAccessDenied } from '../lib/http-session-access';
+import { guardSession } from '../lib/http-session-access';
 import {
   listWorkspaceFiles,
   makeWorkspaceFolder,
@@ -37,7 +37,9 @@ const VolumeSchema = z.object({
   box: z
     .enum(['none', 'stopped', 'running'])
     .describe('`none`: no box mounts it. `stopped`: a stopped or failed box mounts it. `running`: a box is starting or running: it holds the live copy.'),
-  writable: z.boolean().describe('True when writes go to the volume now. False while a box runs, or while a stopped box mounts a `git` volume: write through the box then.'),
+  writable: z
+    .boolean()
+    .describe('True when writes go to the volume now. False while a box runs, while a stopped box mounts a `git` volume, or until a stopped box’s last writes are merged: write through the box then.'),
 });
 
 const EntrySchema = z.object({
@@ -50,48 +52,50 @@ const EntrySchema = z.object({
 
 const WriteSchema = z.object({ path: z.string(), size: z.number(), version: z.string().optional() });
 
-type Ctx = Context;
+/** Every refusal these routes answer: the gates, the path rules, storage (`DriveStorageError`), the body caps. */
+type RefusalStatus = 400 | 403 | 404 | 409 | 413 | 422 | 429 | 503;
+const ERRORS = errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 503);
+interface Refusal {
+  status: RefusalStatus;
+  body: { error: string; code?: string };
+  retryAfterSeconds?: number;
+}
+interface Gated {
+  sessionId: string;
+  metadata: unknown;
+}
 
-/** The session's metadata after the project and session gates, or the refusal to return. */
-async function sessionFor(c: Ctx, write: boolean): Promise<{ sessionId: string; metadata: unknown } | Response> {
+/** The session's metadata after the project and session gates, or the refusal. */
+async function sessionFor(c: Context, write: boolean): Promise<Gated | Refusal> {
   const projectId = workspaceIdParam(c);
   const sessionId = c.req.param('sessionId') ?? '';
-  if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
+  if (!isUuid(sessionId)) return { status: 400, body: { error: 'Invalid session id' } };
   const loaded = await loadProjectForUser(c, projectId, 'read');
-  if (!loaded) return c.json({ error: 'Not found' }, 404);
+  if (!loaded) return { status: 404, body: { error: 'Not found' } };
   const guard = await guardSession(c, loaded, sessionId, 'read');
-  if (!guard.ok) return sessionAccessDenied(c, guard);
+  if (!guard.ok) return { status: guard.status, body: guard.code ? { error: guard.error, code: guard.code } : { error: guard.error } };
   const binding = callerKortixSessionId(c);
   if (write && binding && binding !== sessionId) {
-    return c.json({ error: 'A session can only change its own workspace files', code: 'session_read_only' }, 403);
+    return { status: 403, body: { error: 'A session can only change its own workspace files', code: 'session_read_only' } };
   }
   return { sessionId, metadata: guard.session.row.metadata };
 }
 
-/** A storage or volume refusal as its response; anything else propagates (a 500). */
-function refusal(c: Ctx, err: unknown): Response {
-  if (err instanceof WorkspaceVolumeFilesError) return c.json({ error: err.message, code: err.code }, err.status);
+/** A storage or volume refusal; anything else propagates (a 500). */
+function refusalOf(err: unknown): Refusal {
+  if (err instanceof WorkspaceVolumeFilesError) return { status: err.status, body: { error: err.message, code: err.code } };
   if (err instanceof DriveStorageError) {
-    if (err.retryAfterSeconds !== undefined) c.header('retry-after', String(err.retryAfterSeconds));
-    return c.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, err.status);
+    return { status: err.status, body: { error: err.message, ...(err.code ? { code: err.code } : {}) }, retryAfterSeconds: err.retryAfterSeconds };
   }
   throw err;
 }
 
-/**
- * The gates, then `fn`, with its storage refusals as responses. Typed `never`
- * as the other untyped session routes return (`session-drives.ts`): the
- * answers are plain Responses, which the typed handler signature does not name.
- */
-async function run(c: Ctx, write: boolean, fn: (s: { sessionId: string; metadata: unknown }) => Promise<Response>): Promise<never> {
-  const session = await sessionFor(c, write);
-  if (session instanceof Response) return session as never;
-  try {
-    return (await fn(session)) as never;
-  } catch (err) {
-    return refusal(c, err) as never;
-  }
+function refuse(c: Context, refusal: Refusal) {
+  if (refusal.retryAfterSeconds !== undefined) c.header('retry-after', String(refusal.retryAfterSeconds));
+  return c.json(refusal.body, refusal.status);
 }
+
+const isRefusal = (s: Gated | Refusal): s is Refusal => 'status' in s;
 
 const meta = (operationId: string, summary: string, description: string) => ({
   operationId,
@@ -103,6 +107,8 @@ const meta = (operationId: string, summary: string, description: string) => ({
   ...auth,
 });
 
+const MOUNTED = '409 `workspace_volume_mounted` while a box runs, or until a stopped box’s last writes are merged: write through the box then.';
+
 export function registerSessionWorkspaceVolumeRoutes(): void {
   // GET /v1/projects/:projectId/sessions/:sessionId/workspace-volume
   projectsApp.openapi(
@@ -112,12 +118,20 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       ...meta(
         'sessions.workspace_volume.get',
         'The session’s Workspace Volume',
-        'The Platinum volume every box of the session mounts at /workspace, and whether a box mounts it now. 404 `no_workspace_volume` for a session that keeps its files on its box.',
+        'The Platinum volume every box of the session mounts at /workspace, whether a box mounts it now, and whether writes go to it now. 404 `no_workspace_volume` for a session that keeps its files on its box.',
       ),
       request: { params: Params },
-      responses: { 200: json(VolumeSchema, 'Workspace Volume'), ...errors(400, 403, 404) },
+      responses: { 200: json(VolumeSchema, 'Workspace Volume'), ...ERRORS },
     }),
-    async (c) => run(c, false, async (s) => c.json(await workspaceVolumeView(s.sessionId, s.metadata))),
+    async (c) => {
+      const s = await sessionFor(c, false);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json(await workspaceVolumeView(s.sessionId, s.metadata), 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // GET …/workspace-volume/files?path=
@@ -127,9 +141,17 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       path: `${base}/files`,
       ...meta('sessions.workspace_volume.files.list', 'List a folder of the Workspace Volume', 'One folder level, folders first. `path` is a box path (`/workspace/src`) or relative to /workspace. Never starts a box.'),
       request: { params: Params, query: z.object({ path: z.string().optional() }) },
-      responses: { 200: json(z.object({ entries: z.array(EntrySchema) }), 'Folder entries'), ...errors(400, 403, 404, 503) },
+      responses: { 200: json(z.object({ entries: z.array(EntrySchema) }), 'Folder entries'), ...ERRORS },
     }),
-    async (c) => run(c, false, async (s) => c.json({ entries: await listWorkspaceFiles(s.sessionId, s.metadata, c.req.query('path')) })),
+    async (c) => {
+      const s = await sessionFor(c, false);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json({ entries: await listWorkspaceFiles(s.sessionId, s.metadata, c.req.query('path')) }, 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // GET …/workspace-volume/files/content?path=&download=
@@ -142,11 +164,13 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       responses: {
         200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },
         206: { description: 'Partial file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
-        ...errors(400, 403, 404, 503),
+        ...ERRORS,
       },
     }),
-    async (c) =>
-      run(c, false, async (s) => {
+    async (c) => {
+      const s = await sessionFor(c, false);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
         const { path, response } = await readWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), c.req.header('range') ?? undefined);
         const headers = new Headers({ 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
         for (const h of ['content-length', 'content-range', 'etag', 'accept-ranges']) {
@@ -158,7 +182,10 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
           headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(path.slice(path.lastIndexOf('/') + 1))}`);
         }
         return new Response(response.body, { status: response.status, headers });
-      }),
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // PUT …/workspace-volume/files/content?path=&overwrite=
@@ -169,27 +196,28 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       ...meta(
         'sessions.workspace_volume.files.content.put',
         'Write a file to the Workspace Volume',
-        `The request body is the file, at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB. \`overwrite=false\` refuses an existing path (409). \`If-Match\` lands the write only on that version. 409 \`workspace_volume_mounted\` while a box mounts the volume. Never starts a box.`,
+        `The request body is the file, at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB. \`overwrite=false\` refuses an existing path (409). \`If-Match\` lands the write only on that version (409 \`file_changed\`). ${MOUNTED} Never starts a box.`,
       ),
       request: { params: Params, query: z.object({ path: z.string(), overwrite: z.string().optional() }) },
-      responses: { 200: json(WriteSchema, 'Written'), ...errors(400, 403, 404, 409, 413, 415, 503) },
+      responses: { 200: json(WriteSchema, 'Written'), ...ERRORS },
     }),
-    async (c) =>
-      run(c, true, async (s) => {
-        const declared = Number(c.req.header('content-length') ?? NaN);
-        const tooLarge = () => c.json({ error: `One write carries at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB.`, code: 'payload_too_large' }, 413);
-        if (Number.isFinite(declared) && declared > MAX_DRIVE_REQUEST_BYTES) return tooLarge();
-        const body = new Uint8Array(await c.req.arrayBuffer());
-        if (body.byteLength > MAX_DRIVE_REQUEST_BYTES) return tooLarge();
-        const path = c.req.query('path') ?? '';
-        assertUploadType({ surface: 'workspace_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
-        const ifMatch = c.req.header('if-match');
-        const written = await writeWorkspaceFile(s.sessionId, s.metadata, path, body, {
-          overwrite: c.req.query('overwrite') !== 'false',
-          ...(ifMatch ? { ifMatch } : {}),
-        });
-        return c.json(written);
-      }),
+    async (c) => {
+      const s = await sessionFor(c, true);
+      if (isRefusal(s)) return refuse(c, s);
+      const declared = Number(c.req.header('content-length') ?? NaN);
+      const tooLarge: Refusal = { status: 413, body: { error: `One write carries at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB.`, code: 'payload_too_large' } };
+      if (Number.isFinite(declared) && declared > MAX_DRIVE_REQUEST_BYTES) return refuse(c, tooLarge);
+      const body = new Uint8Array(await c.req.arrayBuffer());
+      if (body.byteLength > MAX_DRIVE_REQUEST_BYTES) return refuse(c, tooLarge);
+      const path = c.req.query('path') ?? '';
+      assertUploadType({ surface: 'workspace_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
+      const ifMatch = c.req.header('if-match');
+      try {
+        return c.json(await writeWorkspaceFile(s.sessionId, s.metadata, path, body, { overwrite: c.req.query('overwrite') !== 'false', ...(ifMatch ? { ifMatch } : {}) }), 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // POST …/workspace-volume/files/mkdir
@@ -197,15 +225,19 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/mkdir`,
-      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', 'With any missing parents; an existing folder is fine. 409 `workspace_volume_mounted` while a box runs (write through the box then).'),
+      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', `With any missing parents; an existing folder is fine. ${MOUNTED}`),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ path: z.string() }) } } } },
-      responses: { 200: json(z.object({ path: z.string() }), 'Created'), ...errors(400, 403, 404, 409, 503) },
+      responses: { 200: json(z.object({ path: z.string() }), 'Created'), ...ERRORS },
     }),
-    async (c) =>
-      run(c, true, async (s) => {
-        const { path } = await c.req.json<{ path?: string }>();
-        return c.json({ path: await makeWorkspaceFolder(s.sessionId, s.metadata, path) });
-      }),
+    async (c) => {
+      const s = await sessionFor(c, true);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json({ path: await makeWorkspaceFolder(s.sessionId, s.metadata, c.req.valid('json').path) }, 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // POST …/workspace-volume/files/move
@@ -213,15 +245,20 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/move`,
-      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', 'Never over an existing path (409). 409 `workspace_volume_mounted` while a box runs (write through the box then).'),
+      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', `Never over an existing path (409). ${MOUNTED}`),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ from: z.string(), to: z.string() }) } } } },
-      responses: { 200: json(z.object({ from: z.string(), to: z.string() }), 'Moved'), ...errors(400, 403, 404, 409, 503) },
+      responses: { 200: json(z.object({ from: z.string(), to: z.string() }), 'Moved'), ...ERRORS },
     }),
-    async (c) =>
-      run(c, true, async (s) => {
-        const { from, to } = await c.req.json<{ from?: string; to?: string }>();
-        return c.json(await moveWorkspaceFile(s.sessionId, s.metadata, from, to));
-      }),
+    async (c) => {
+      const s = await sessionFor(c, true);
+      if (isRefusal(s)) return refuse(c, s);
+      const { from, to } = c.req.valid('json');
+      try {
+        return c.json(await moveWorkspaceFile(s.sessionId, s.metadata, from, to), 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 
   // DELETE …/workspace-volume/files?path=&recursive=
@@ -229,11 +266,18 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'delete',
       path: `${base}/files`,
-      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', '`recursive=true` deletes a folder with its contents. 409 `workspace_volume_mounted` while a box runs (write through the box then).'),
+      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', `\`recursive=true\` deletes a folder with its contents. ${MOUNTED}`),
       request: { params: Params, query: z.object({ path: z.string(), recursive: z.string().optional() }) },
-      responses: { 200: json(z.object({ path: z.string() }), 'Deleted'), ...errors(400, 403, 404, 409, 503) },
+      responses: { 200: json(z.object({ path: z.string() }), 'Deleted'), ...ERRORS },
     }),
-    async (c) =>
-      run(c, true, async (s) => c.json({ path: await removeWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), c.req.query('recursive') === 'true') })),
+    async (c) => {
+      const s = await sessionFor(c, true);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json({ path: await removeWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), c.req.query('recursive') === 'true') }, 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
   );
 }
