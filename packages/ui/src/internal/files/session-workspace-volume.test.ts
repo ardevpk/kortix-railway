@@ -210,4 +210,20 @@ describe('session workspace volume routing', () => {
     await files.mkdirFile('/workspace/d');
     expect(boxCalls).toEqual(['mkdir /workspace/d']);
   });
+
+  test('a save on a version read from the volume never becomes an unconditional box write: the computer started, so it asks for a reload', async () => {
+    openSession({ box: 'stopped', writable: true });
+    const read = await files.readFile('/workspace/notes.md');
+    // Started before Save: the state says running.
+    volume = { box: 'running', writable: false };
+    await expect(files.saveFile('/workspace/notes.md', new Blob(['edited']), read.revision)).rejects.toMatchObject({ code: 'file_changed', status: 409 });
+    // Started between the state read and the volume write (409 mounted, then the state says running).
+    volume = { box: 'stopped', writable: true };
+    refuseWritesAsStarted = true;
+    await expect(files.saveFile('/workspace/notes.md', new Blob(['edited']), read.revision)).rejects.toMatchObject({ code: 'file_changed', status: 409 });
+    expect(boxCalls).toEqual([]);
+    // Without a version (a plain write) the box still carries it.
+    await files.saveFile('/workspace/notes.md', new Blob(['edited']));
+    expect(boxCalls).toEqual(['write /workspace/notes.md']);
+  });
 });

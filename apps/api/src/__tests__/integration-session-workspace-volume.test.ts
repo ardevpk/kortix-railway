@@ -222,6 +222,16 @@ describe('session workspace volume', () => {
     expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
 
+  test('a box that runs and whose writes cannot be committed: list and content refuse (503) instead of answering the older snapshot', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    answer = (path, method) => (method === 'POST' && path.endsWith('/commit') ? Response.json({ code: 'commit_failed' }, { status: 503 }) : undefined);
+    calls = [];
+    expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(503);
+    expect((await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt')).status).toBe(503);
+    expect(calls.filter((c) => c.method === 'GET' && c.path.includes('/files'))).toEqual([]);
+  });
+
   test('a write while a box starts or runs is refused, and Platinum gets no write', async () => {
     for (const status of ['provisioning', 'active'] as const) {
       const s = await volumeSession();

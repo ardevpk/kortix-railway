@@ -27,7 +27,7 @@ import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
 import { ImageRenderer } from '../renderers/image-renderer';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { isMermaidFile } from '../renderers/mermaid/mermaid-utils';
-import { HtmlPreview } from './html-preview';
+import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { SaveAsPdfButton } from './save-as-pdf-button';
 import { getFileCategory, getLanguageFromExt } from './preview-policy';
 import { getFileIcon } from '../project/components/file-icon';
@@ -96,6 +96,7 @@ export function FileViewer({
   refresh,
   reloadKey,
   className,
+  bytesOnly = false,
 }: {
   content: string;
   fileName: string;
@@ -113,6 +114,13 @@ export function FileViewer({
   /** Reloads the HTML preview in place when it changes. See `HtmlPreview`. */
   reloadKey?: string | number;
   className?: string;
+  /**
+   * No session runtime serves the file (a session's Workspace Volume while its
+   * computer does not run): an HTML page renders from `content`, as
+   * `FileContentRenderer` does for a bytes-only source, never from the
+   * computer's preview server.
+   */
+  bytesOnly?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Previewable only WITH a path. The preview is the file served by the
@@ -219,6 +227,7 @@ export function FileViewer({
           markdown={markdown}
           view={view}
           reloadKey={reloadKey}
+          bytesOnly={bytesOnly}
           onShowSource={() => setView('source')}
         />
       </div>
@@ -263,6 +272,7 @@ function FileBody({
   markdown,
   view,
   reloadKey,
+  bytesOnly,
   onShowSource,
 }: {
   content: string;
@@ -274,6 +284,7 @@ function FileBody({
   markdown: boolean;
   view: View;
   reloadKey?: string | number;
+  bytesOnly: boolean;
   onShowSource: () => void;
 }) {
   const svgUrl = useSvgObjectUrl(content, svg && view === 'preview');
@@ -289,6 +300,7 @@ function FileBody({
   // `HtmlPreview` owns the whole exchange, and is the same component the files
   // viewer uses — one answer to "what does an HTML file look like".
   if (html && path && view === 'preview') {
+    if (bytesOnly) return <HtmlDocumentFrame key={`html-document-${path}-${reloadKey ?? ''}`} html={content} fileName={fileName} />;
     return <HtmlPreview path={path} fileName={fileName} reloadKey={reloadKey} />;
   }
 

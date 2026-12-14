@@ -182,16 +182,14 @@ const commitsInFlight = new Map<string, Promise<void>>();
 
 /**
  * Commit a running box's writes so a read sees them, sharing a commit already
- * in flight. A commit that fails leaves the read on what the volume holds: it
- * never fails the read.
+ * in flight. A commit that fails fails the read with its refusal (a 503): the
+ * volume's older snapshot is never answered as the current files.
  */
 async function freshen(sessionId: string, volume: WorkspaceVolume): Promise<void> {
   if ((await readBoxState(sessionId)) !== 'running') return;
   const inFlight = commitsInFlight.get(volume.name);
   if (inFlight) return inFlight;
-  const done = commitVolume(storage(volume))
-    .catch(() => undefined)
-    .finally(() => commitsInFlight.delete(volume.name));
+  const done = commitVolume(storage(volume)).finally(() => commitsInFlight.delete(volume.name));
   commitsInFlight.set(volume.name, done);
   return done;
 }

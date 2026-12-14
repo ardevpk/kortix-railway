@@ -29,6 +29,7 @@ import {
   writeVolumeFile,
 } from './session-workspace-volume';
 import {
+  ApiError,
   authorizePreviewUrl,
   copyFile as copySandboxFile,
   createFile as createSandboxFile,
@@ -90,18 +91,27 @@ const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
  * `write` null: the volume cannot carry this write (over 64 MiB): the box
  * while it runs, else refused ({@link WorkspaceVolumeTooLargeError}).
  */
-async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: () => Promise<T>): Promise<T> {
+async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: (() => Promise<T>) | null): Promise<T> {
   const target = await volumeForWrite(path);
-  if (target === 'box') return box();
+  if (target === 'box') return boxOrReload(box);
   if (target === 'busy') throw new WorkspaceVolumeBusyError();
   if (!write) throw new WorkspaceVolumeTooLargeError();
   try {
     return await write(target);
   } catch (error) {
     if (!computerStarted(error)) throw error;
-    if ((await volumeForWrite(path)) === 'box') return box();
+    if ((await volumeForWrite(path)) === 'box') return boxOrReload(box);
     throw new WorkspaceVolumeBusyError();
   }
+}
+
+/** The box write, or, for a write the box cannot carry (`null`: a conditional save on a version read from the volume), a refusal to reload. */
+function boxOrReload<T>(box: (() => Promise<T>) | null): Promise<T> {
+  if (box) return box();
+  throw new ApiError('The computer started since you opened this file, and it may have changed. Reload the file, then save again.', {
+    status: 409,
+    code: 'file_changed',
+  });
 }
 
 /**
@@ -163,15 +173,17 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
 /**
  * Save an edit over the exact `filePath`. Through the volume, only while the
  * file is still at `revision` (the version it was read at): a file changed
- * since answers 409 `file_changed` and nothing is overwritten. Through the box
- * as `writeFile` does.
+ * since answers 409 `file_changed` and nothing is overwritten. A save with a
+ * `revision` never falls back to the box, whose write cannot carry that
+ * condition: a computer that started since the read answers 409 `file_changed`
+ * (reload, then save). Without one, through the box as `writeFile` does.
  */
 export async function saveFile(filePath: string, content: Blob | File, revision?: string): Promise<WriteFileResult> {
   const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const saved = await saveVolumeFile(v, filePath, content, revision);
     return { path: saved.path, bytes: saved.size };
   } : null;
-  return viaVolumeOrBox(filePath, viaVolume, () => writeSandboxFile(filePath, content));
+  return viaVolumeOrBox(filePath, viaVolume, revision ? null : () => writeSandboxFile(filePath, content));
 }
 
 /** Create an empty file; throws `FileExistsError` when anything is at the path. */

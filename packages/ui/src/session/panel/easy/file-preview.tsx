@@ -564,6 +564,8 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      // An HTML page renders from the volume's bytes while the computer does not run, never its preview server.
+      bytesOnly={fromVolume}
     />
   );
 }
