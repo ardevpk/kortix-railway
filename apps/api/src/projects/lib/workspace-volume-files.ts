@@ -22,11 +22,13 @@
  *   while the box was stopped all showed in the resumed box, and stayed);
  * - every write of a box is in the volume: no mount holds unsaved writes, and
  *   each mount's newest commit is merged. A box commits its working copy as a
- *   `side` commit; the merge job lands a mount's newest one on the head and
- *   leaves the older ones it supersedes unmerged. The last one merges about a
- *   second after the stop (measured: the mount parked at 1.9 s, the merge
- *   landed at 2.5 s); a write in that window made Platinum keep both
- *   versions, the box's as a `(conflict …)` copy.
+ *   `side` commit on the one before (`base_id`); the merge job lands a mount's
+ *   newest one on the head, leaves the older ones it supersedes, and never
+ *   merges one that changes nothing (a stop after no change), whose base then
+ *   holds the box's writes. The last one merges about a second after the stop
+ *   (measured: the mount parked at 1.9 s, the merge landed at 2.5 s); a write
+ *   in that window made Platinum keep both versions, the box's as a
+ *   `(conflict …)` copy.
  */
 import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -109,13 +111,23 @@ export function workspaceVolumeWritable(
   box: WorkspaceBoxState,
   info: { sync_mode?: string; live_mounts?: number },
   mounts: Pick<VolumeMount, 'unsaved' | 'lastCommitId'>[],
-  recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from'>[],
+  recent: Pick<VolumeCommit, 'id' | 'on_head' | 'merged_from' | 'base_id' | 'stats'>[],
 ): boolean {
   if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
   if (box !== 'none' && info.sync_mode !== 'drive') return false;
-  const listed = new Set(recent.map((c) => c.id));
+  const byId = new Map(recent.map((c) => [c.id, c]));
   const merged = new Set(recent.flatMap((c) => (c.on_head ? [c.id, ...(c.merged_from ?? [])] : [])));
-  return mounts.every((m) => !m.unsaved && (!m.lastCommitId || !listed.has(m.lastCommitId) || merged.has(m.lastCommitId)));
+  /** The mount's writes are on the head: its newest commit merged, older than `recent`, or changing nothing on a base that is. */
+  const landed = (id: string | null | undefined): boolean => {
+    for (let hops = 0; id && hops <= recent.length; hops++) {
+      const commit = byId.get(id);
+      if (!commit || merged.has(id)) return true;
+      if ((commit.stats?.changed_paths ?? 1) + (commit.stats?.deleted_paths ?? 1) > 0) return false;
+      id = commit.base_id;
+    }
+    return !id;
+  };
+  return mounts.every((m) => !m.unsaved && landed(m.lastCommitId));
 }
 
 async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {

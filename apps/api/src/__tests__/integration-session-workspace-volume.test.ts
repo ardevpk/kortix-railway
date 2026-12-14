@@ -151,10 +151,10 @@ describe('session workspace volume', () => {
       `DELETE /v1/volumes/kws-${s}/files`,
     ]);
     const [putCall, mkdirCall, moveCall, deleteCall] = calls.filter((c) => c.method !== 'GET');
-    expect([putCall!.query, putCall!.body]).toEqual(['?path=%2Fnotes%2Fa.txt&overwrite=true', 'hello']);
-    expect(JSON.parse(mkdirCall!.body)).toEqual({ path: '/empty' });
-    expect(JSON.parse(moveCall!.body)).toEqual({ src: '/notes/a.txt', dst: '/notes/b.txt', overwrite: false });
-    expect(deleteCall!.query).toBe('?path=%2Fempty&recursive=false');
+    expect([putCall?.query, putCall?.body]).toEqual(['?path=%2Fnotes%2Fa.txt&overwrite=true', 'hello']);
+    expect(JSON.parse(mkdirCall?.body ?? '')).toEqual({ path: '/empty' });
+    expect(JSON.parse(moveCall?.body ?? '')).toEqual({ src: '/notes/a.txt', dst: '/notes/b.txt', overwrite: false });
+    expect(deleteCall?.query).toBe('?path=%2Fempty&recursive=false');
   });
 
   test('a listing is the box view: /workspace paths, folders first, no lost+found or symlinks; an empty volume lists nothing', async () => {
@@ -250,11 +250,28 @@ describe('session workspace volume', () => {
     commits = [{ id: 'vc_api9', kind: 'api', on_head: true, merged_from: [] }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
 
+    // A stop after no change: its snapshot changes nothing and is never merged; its base holds the writes.
+    const changed = { changed_paths: 1, deleted_paths: 0 };
+    const nothing = { changed_paths: 0, deleted_paths: 0 };
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box3' }];
+    commits = [
+      { id: 'vc_box3', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box2', stats: nothing },
+      { id: 'vc_merge2', kind: 'merge', on_head: true, merged_from: ['vc_box2'] },
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [], stats: changed },
+    ];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+    // The same empty snapshot on a base whose change has not merged: refused.
+    commits = [
+      { id: 'vc_box3', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box2', stats: nothing },
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [], stats: changed },
+    ];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+
     mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
     mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096, last_commit_id: 'vc_box2' }];
     expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
-    expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`, `PUT /v1/volumes/kws-${s}/files/content`]);
+    expect(writes()).toEqual(Array(3).fill(`PUT /v1/volumes/kws-${s}/files/content`));
   });
 
   test('a removed box no longer mounts the volume: even a git-mode volume takes writes; one being removed does not', async () => {
@@ -273,12 +290,12 @@ describe('session workspace volume', () => {
     const stale = await put(ownerSecret, s, '/workspace/a.txt', 'mine', { 'if-match': '"v1"' });
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ code: 'file_changed' });
-    expect(calls.find((c) => c.method === 'PUT')!.headers.get('if-match')).toBe('"v1"');
+    expect(calls.find((c) => c.method === 'PUT')?.headers.get('if-match')).toBe('"v1"');
     // A create-only write over an existing file loses: 409, nothing replaced.
     answer = (_path, method) => (method === 'PUT' ? Response.json({ code: 'path_exists' }, { status: 409 }) : undefined);
     const taken = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/a.txt', overwrite: 'false' })}`, { method: 'PUT', body: 'x' });
     expect(taken.status).toBe(409);
-    expect(calls.filter((c) => c.method === 'PUT').at(-1)!.query).toBe('?path=%2Fa.txt&overwrite=false');
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)?.query).toBe('?path=%2Fa.txt&overwrite=false');
   });
 
   test('a path outside /workspace or with a dot segment is refused before storage', async () => {

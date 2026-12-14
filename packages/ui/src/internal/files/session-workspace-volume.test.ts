@@ -144,7 +144,7 @@ describe('session workspace volume routing', () => {
     openSession({ box: 'none', writable: true });
     taken.add('/workspace/up.txt');
     const [landed] = await files.uploadFile(new File(['x'], 'up.txt'));
-    expect(landed!.path).toMatch(/^\/workspace\/up-[0-9a-f]{8}\.txt$/);
+    expect(landed?.path).toMatch(/^\/workspace\/up-[0-9a-f]{8}\.txt$/);
     taken.add('/workspace/new.md');
     await expect(files.createFile('/workspace/new.md')).rejects.toBeInstanceOf(realSdk.FileExistsError);
     expect(boxCalls).toEqual([]);
