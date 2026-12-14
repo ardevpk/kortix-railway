@@ -421,6 +421,9 @@ const nextConfig = (): NextConfig => ({
 
   // Performance optimizations
   experimental: {
+    // Three concurrent page workers were killed during dev image builds.
+    // Bound their combined memory use on the dev runner only.
+    ...(process.env.NEXT_PUBLIC_KORTIX_VERSION?.includes('-dev.') ? { cpus: 1 } : {}),
     // Next 16.4 stops `next dev` under a coding agent (it reads the agent's
     // environment) to print an upgrade notice, and lets it start only on a
     // retry within 5 minutes. `pnpm dev` and `pnpm worktree start` take longer
