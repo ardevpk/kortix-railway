@@ -31,6 +31,9 @@ import {
   WORKSPACE_VOLUME_MOUNTED_CODE,
   writeWorkspaceVolumeFile,
 } from '@kortix/sdk';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useSessionIds } from '../../providers/session-ids';
 import { sessionFilesScope, typedDriveBlob } from './session-drive-files';
 
 /** One session's volume, addressed. */
@@ -50,22 +53,49 @@ export function workspaceVolumePath(filePath: string): string | null {
 /** No box runs: the volume holds the files. Any other answer (a box runs, an unknown state) keeps the box path. */
 const offline = (box: unknown) => box === 'none' || box === 'stopped';
 
+/** One session's Workspace Volume state, shared by the file client and the explorer: the state of the last 5 s. */
+function workspaceVolumeQuery(projectId: string, sessionId: string) {
+  return {
+    queryKey: ['workspace-volume', projectId, sessionId] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => getWorkspaceVolume(projectId, sessionId, signal),
+    staleTime: 5_000,
+  };
+}
+
 /** The open session's volume, if it has one; null: the box path, as before. */
 async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { box: string; writable: boolean }) | null> {
   const scope = sessionFilesScope();
   if (!scope) return null;
   const { projectId, sessionId, queryClient } = scope;
   try {
-    const volume = await queryClient.fetchQuery({
-      queryKey: ['workspace-volume', projectId, sessionId],
-      queryFn: ({ signal }) => getWorkspaceVolume(projectId, sessionId, signal),
-      staleTime: fresh ? 0 : 5_000,
-    });
+    const volume = await queryClient.fetchQuery({ ...workspaceVolumeQuery(projectId, sessionId), ...(fresh ? { staleTime: 0 } : {}) });
     return { projectId, sessionId, box: volume.box, writable: volume.writable === true };
   } catch {
     // No volume (a session that keeps its files on its box) or no answer: the box path.
     return null;
   }
+}
+
+/**
+ * Where the file panel of a parked computer reads the open session's
+ * /workspace: `volume` when it is on its Workspace Volume (this file client
+ * lists, reads and writes it there), `pending` while that is asked, `other`
+ * otherwise (no session view, a session without a volume, a computer that
+ * runs, no answer). The project's Git mirror is not what a volume session's
+ * /workspace holds, so a panel reads it only on `other`. Asked again when
+ * `parked` changes.
+ */
+export function useParkedWorkspaceSource(parked: boolean): 'volume' | 'pending' | 'other' {
+  const { projectId, sessionId } = useSessionIds();
+  const asks = parked && !!projectId && !!sessionId;
+  const query = useQuery({ ...workspaceVolumeQuery(projectId ?? '', sessionId ?? ''), enabled: asks, retry: false });
+  const { refetch } = query;
+  useEffect(() => {
+    if (asks) void refetch();
+  }, [asks, refetch]);
+  if (!asks) return 'other';
+  if (query.isPending) return 'pending';
+  return offline(query.data?.box) ? 'volume' : 'other';
 }
 
 /** The volume to read `filePath` from, or null: read through the box. `fresh` asks again instead of the state of the last 5 s. */

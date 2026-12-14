@@ -32,8 +32,15 @@ for (const [key, value] of Object.entries({
 let listingSource: 'config_volume' | 'git' = 'config_volume';
 let holdListings = false;
 const held: Array<() => void> = [];
+/** The session's Workspace Volume as the API answers it; null: the session has none (404). */
+let workspaceVolume: { box: string; writable: boolean } | null = null;
 const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL) => {
   const path = new URL(String(input instanceof Request ? input.url : input)).pathname;
+  if (path.endsWith('/workspaces/p1/sessions/s1/workspace-volume')) {
+    return workspaceVolume
+      ? Response.json({ name: 'kws-s1', region: null, mount: '/workspace', ...workspaceVolume })
+      : Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
+  }
   if (!path.endsWith('/workspaces/p1/files')) return new Response('{}', { status: 500 });
   if (holdListings) await new Promise<void>((resolve) => held.push(resolve));
   return Response.json({ entries: [], truncated: false, next_cursor: null, source: listingSource });
@@ -49,6 +56,7 @@ mock.module('../../internal/lib/use-project-can', () => ({
 
 const { sandboxExplorerSource } = await import('./sandbox-explorer-source');
 const { ProjectFilesProvider } = await import('../project/context');
+const { SessionIdsProvider } = await import('../../providers/session-ids');
 
 let root: Root | null = null;
 let container: HTMLElement;
@@ -66,6 +74,7 @@ afterEach(async () => {
   document.body.innerHTML = '';
   listingSource = 'config_volume';
   holdListings = false;
+  workspaceVolume = null;
 });
 
 afterAll(() => {
@@ -154,4 +163,64 @@ test('box parked, the listing pending: no edit offered; the listing names git: e
   });
   await settle();
   expect(offers.at(-1)).toEqual({ source: 'project-ref', editable: true, save: 'function' });
+});
+
+test('box parked in a session whose /workspace is its Workspace Volume: no Git listing, the workspace source stays and is not idle', async () => {
+  useRuntimeConnectionStore.setState({ status: 'connected', healthy: true, parked: false });
+  workspaceVolume = { box: 'stopped', writable: true };
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(qk.project.summary('p1'), { project_id: 'p1', default_branch: 'main', experimental: { config_volume: true } });
+  const seen: Array<{ source: string; parked: boolean }> = [];
+  function Probe() {
+    const source = sandboxExplorerSource.useFileViewerSource();
+    const parked = sandboxExplorerSource.useReadinessParked?.() ?? false;
+    seen.push({ source: source.id, parked });
+    return null;
+  }
+  await act(async () => {
+    root = createRoot(container);
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <SessionIdsProvider projectId="p1" sessionId="s1">
+          <ProjectFilesProvider value={{ projectId: 'p1', ref: 'session-branch' }}>
+            <Probe />
+          </ProjectFilesProvider>
+        </SessionIdsProvider>
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  await act(async () => {
+    useRuntimeConnectionStore.setState({ parked: true });
+  });
+  await settle();
+  expect(listingRefs()).toEqual([]);
+  expect(seen.at(-1)).toEqual({ source: 'sandbox-workspace', parked: false });
+});
+
+test('box parked in a session without a Workspace Volume: the Git mirror, as before', async () => {
+  useRuntimeConnectionStore.setState({ status: 'connected', healthy: true, parked: false });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(qk.project.summary('p1'), { project_id: 'p1', default_branch: 'main', experimental: { config_volume: true } });
+  function Probe() {
+    sandboxExplorerSource.useFileViewerSource();
+    return null;
+  }
+  await act(async () => {
+    root = createRoot(container);
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <SessionIdsProvider projectId="p1" sessionId="s1">
+          <ProjectFilesProvider value={{ projectId: 'p1', ref: 'session-branch' }}>
+            <Probe />
+          </ProjectFilesProvider>
+        </SessionIdsProvider>
+      </QueryClientProvider>,
+    );
+  });
+  await act(async () => {
+    useRuntimeConnectionStore.setState({ parked: true });
+  });
+  await settle();
+  expect(listingRefs()).toEqual(['session-branch']);
 });

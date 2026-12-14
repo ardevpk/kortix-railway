@@ -4,6 +4,7 @@ import type { FileExplorerSource } from '../project/explorer-source';
 import { useProjectFileSource as useMirrorFileSource } from '../project/file-source';
 import { useFileList as useMirrorFileList } from '../project/hooks/use-file-list';
 import { downloadFile } from '../../internal/files/runtime-files';
+import { useParkedWorkspaceSource } from '../../internal/files/session-workspace-volume';
 import { workspaceFileSource } from './file-source';
 import { useFileEventInvalidation, useFileSearch, useGitStatus, useServerHealth } from './hooks';
 import { useDirectoryDownload } from './hooks/use-directory-download';
@@ -38,12 +39,14 @@ export const sandboxExplorerSource: FileExplorerSource = {
    *
    * The mirror source runs every render but sends its requests (the served
    * check's root listing at the session branch) only while it is the one in
-   * use: the box parked.
+   * use: the box parked. A session whose /workspace is its Workspace Volume
+   * keeps the workspace source while parked: the file client reads the volume.
    */
   useFileViewerSource: () => {
     const { parked } = useServerHealth();
-    const mirror = useMirrorFileSource({ enabled: parked });
-    return parked ? mirror : workspaceFileSource;
+    const source = useParkedWorkspaceSource(parked);
+    const mirror = useMirrorFileSource({ enabled: parked && source === 'other' });
+    return parked && source === 'other' ? mirror : workspaceFileSource;
   },
   /**
    * The listing, from whichever source can actually answer.
@@ -60,15 +63,25 @@ export const sandboxExplorerSource: FileExplorerSource = {
    * read can still fail and come back empty. `DriveExplorer` treats "parked and empty" as idle rather than as
    * an empty folder, which is the one case this must not state as fact.
    *
+   * A session whose /workspace is its Workspace Volume is the exception: the
+   * mirror is not what its /workspace holds, and the volume answers without
+   * the box. Parked, it lists through the file client, which reads the volume
+   * (`internal/files/session-workspace-volume`), writable as with the box up.
+   *
    * Both hooks run every render; only one is ever enabled.
    */
   useFileList: (dirPath) => {
     const { data: health, parked } = useServerHealth();
-    const live = useFileList(dirPath, { enabled: !parked && health?.healthy === true });
-    const mirror = useMirrorFileList(dirPath, { enabled: parked });
-    return parked ? mirror : live;
+    const source = useParkedWorkspaceSource(parked);
+    const live = useFileList(dirPath, { enabled: source === 'volume' || (!parked && health?.healthy === true) });
+    const mirror = useMirrorFileList(dirPath, { enabled: parked && source === 'other' });
+    return parked && source === 'other' ? mirror : live;
   },
-  useReadinessParked: () => useServerHealth().parked,
+  useReadinessParked: () => {
+    const { parked } = useServerHealth();
+    const source = useParkedWorkspaceSource(parked);
+    return parked && source === 'other';
+  },
   useGitStatus: () => {
     const { data: health } = useServerHealth();
     return useGitStatus({ enabled: health?.healthy === true });
