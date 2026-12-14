@@ -46,6 +46,9 @@ export function workspaceVolumePath(filePath: string): string | null {
   return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
 }
 
+/** No box runs: the volume holds the files. Any other answer (a box runs, an unknown state) keeps the box path. */
+const offline = (box: unknown) => box === 'none' || box === 'stopped';
+
 /** The open session's volume, if it has one; null: the box path, as before. */
 async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { box: string; writable: boolean }) | null> {
   const scope = sessionFilesScope();
@@ -57,7 +60,7 @@ async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { b
       queryFn: ({ signal }) => getWorkspaceVolume(projectId, sessionId, signal),
       staleTime: fresh ? 0 : 5_000,
     });
-    return { projectId, sessionId, box: volume.box, writable: volume.writable };
+    return { projectId, sessionId, box: volume.box, writable: volume.writable === true };
   } catch {
     // No volume (a session that keeps its files on its box) or no answer: the box path.
     return null;
@@ -68,7 +71,7 @@ async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { b
 export async function volumeForRead(filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
   const volume = await openVolume(false);
-  return volume && volume.box !== 'running' ? volume : null;
+  return volume && offline(volume.box) ? volume : null;
 }
 
 /**
@@ -79,7 +82,7 @@ export async function volumeForRead(filePath: string): Promise<SessionWorkspaceV
 export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
   try {
-    return (await getWorkspaceVolume(owner.projectId, owner.sessionId)).box === 'running' ? null : owner;
+    return offline((await getWorkspaceVolume(owner.projectId, owner.sessionId)).box) ? owner : null;
   } catch {
     return null;
   }

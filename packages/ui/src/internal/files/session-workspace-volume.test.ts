@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { QueryClient } from '@tanstack/react-query';
 
-type Volume = { box: 'none' | 'stopped' | 'running'; writable: boolean };
+type Volume = { box: string; writable: boolean };
 let volume: Volume | Error = { box: 'stopped', writable: true };
 const volumeCalls: string[] = [];
 const boxCalls: string[] = [];
@@ -173,5 +173,12 @@ describe('session workspace volume routing', () => {
     expect(await ownerVolumeForRead(owner, '/workspace/report.pdf')).toBeNull();
     volume = new ApiError('no volume', { status: 404, code: 'no_workspace_volume' });
     expect(await ownerVolumeForRead(owner, '/workspace/report.pdf')).toBeNull();
+    // A state this client does not know (an API newer or older than it): the box path.
+    volume = { box: 'migrating', writable: true };
+    expect(await ownerVolumeForRead(owner, '/workspace/report.pdf')).toBeNull();
+    openSession({ box: 'migrating', writable: true });
+    await files.listFiles('/workspace');
+    expect(volumeCalls).toEqual([]);
+    expect(boxCalls).toEqual(['list /workspace']);
   });
 });
