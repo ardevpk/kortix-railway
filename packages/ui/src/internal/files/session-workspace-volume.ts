@@ -13,8 +13,9 @@
  * box as before: the running box holds the live copy.
  *
  * A read uses the volume's state as of the last 5 s; a write asks again first.
- * A write the API refuses because the computer started meanwhile (409
- * `workspace_volume_mounted`) goes through the box.
+ * A read the box answers "not ready" (the computer stopped since) asks again
+ * and goes to the volume. A write the API refuses because the computer started
+ * meanwhile (409 `workspace_volume_mounted`) goes through the box.
  */
 
 import {
@@ -67,10 +68,10 @@ async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { b
   }
 }
 
-/** The volume to read `filePath` from, or null: read through the box. */
-export async function volumeForRead(filePath: string): Promise<SessionWorkspaceVolume | null> {
+/** The volume to read `filePath` from, or null: read through the box. `fresh` asks again instead of the state of the last 5 s. */
+export async function volumeForRead(filePath: string, fresh = false): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
-  const volume = await openVolume(false);
+  const volume = await openVolume(fresh);
   return volume && offline(volume.box) ? volume : null;
 }
 

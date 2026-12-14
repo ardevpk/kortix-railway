@@ -14,6 +14,8 @@ const boxCalls: string[] = [];
 /** Paths the volume refuses a create-only write at (409, taken). */
 const taken = new Set<string>();
 let refuseWritesAsStarted = false;
+/** The box answers reads as a stopped computer's proxy does. */
+let boxNotReady = false;
 
 const realSdk = await import('@kortix/sdk');
 const { ApiError, WORKSPACE_VOLUME_MOUNTED_CODE } = realSdk;
@@ -43,7 +45,11 @@ mock.module('@kortix/sdk', () => ({
   makeWorkspaceVolumeFolder: async (_p: string, _s: string, path: string) => volumeWrite(`mkdir ${path}`),
   moveWorkspaceVolumeFile: async (_p: string, _s: string, from: string, to: string) => volumeWrite(`move ${from} ${to}`),
   deleteWorkspaceVolumeFile: async (_p: string, _s: string, path: string) => volumeWrite(`delete ${path}`),
-  listFiles: async (path: string) => (boxCalls.push(`list ${path}`), []),
+  listFiles: async (path: string) => {
+    boxCalls.push(`list ${path}`);
+    if (boxNotReady) throw new ApiError('sandbox not ready (status: stopped)', { status: 503 });
+    return [];
+  },
   readFile: async (path: string) => (boxCalls.push(`read ${path}`), { type: 'text', content: 'box' }),
   readBlob: async (path: string) => (boxCalls.push(`read ${path}`), new Blob(['box'])),
   uploadFile: async (_f: Blob, dir?: string, name?: string) => (boxCalls.push(`upload ${dir} ${name}`), [{ path: `${dir}/${name}`, size: 1 }]),
@@ -67,6 +73,7 @@ afterEach(() => {
   boxCalls.length = 0;
   taken.clear();
   refuseWritesAsStarted = false;
+  boxNotReady = false;
 });
 
 function openSession(state: Volume | Error) {
@@ -180,5 +187,17 @@ describe('session workspace volume routing', () => {
     await files.listFiles('/workspace');
     expect(volumeCalls).toEqual([]);
     expect(boxCalls).toEqual(['list /workspace']);
+  });
+
+  test('a computer stopped since the last look: the box answers not ready, the state is asked again, and the read goes to the volume', async () => {
+    openSession({ box: 'running', writable: false });
+    await files.listFiles('/workspace');
+    // Stopped now; the state read a moment ago still says running.
+    volume = { box: 'stopped', writable: true };
+    boxNotReady = true;
+    const listed = await files.listFiles('/workspace');
+    expect(listed.map((n) => n.path)).toEqual(['/workspace/a.txt']);
+    expect(boxCalls).toEqual(['list /workspace', 'list /workspace']);
+    expect(volumeCalls).toEqual(['list /workspace']);
   });
 });

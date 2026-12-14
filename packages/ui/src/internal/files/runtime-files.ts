@@ -34,6 +34,7 @@ import {
   FileExistsError,
   type FileNode,
   isInternalLocalhostUrl,
+  isRuntimeStartingError,
   listFiles as listSandboxFiles,
   mkdir as mkdirSandbox,
   readBlob as readSandboxBlob,
@@ -90,26 +91,41 @@ async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspace
   }
 }
 
+/**
+ * Read through the volume while no computer runs, else through the box. A box
+ * that answers "not ready" stopped since the last look: ask again, and read
+ * the volume when no computer runs now. An explicit `baseUrl` reads that box.
+ */
+async function readVia<T>(path: string, baseUrl: string | undefined, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
+  if (baseUrl) return fromBox();
+  const volume = await volumeForRead(path);
+  if (volume) return fromVolume(volume);
+  try {
+    return await fromBox();
+  } catch (error) {
+    const stopped = isRuntimeStartingError(error) ? await volumeForRead(path, true) : null;
+    if (!stopped) throw error;
+    return fromVolume(stopped);
+  }
+}
+
 /** One folder level. */
 export async function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]> {
-  const volume = baseUrl ? null : await volumeForRead(dirPath);
-  return volume ? listVolumeFolder(volume, dirPath) : listSandboxFiles(dirPath, baseUrl);
+  return readVia(dirPath, baseUrl, (v) => listVolumeFolder(v, dirPath), () => listSandboxFiles(dirPath, baseUrl));
 }
 
 /** Read a file's content (text, or base64 for binaries). */
 export async function readFile(filePath: string, baseUrl?: string): Promise<FileContent> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
   if (drive) return readSessionDriveContent(drive);
-  const volume = baseUrl ? null : await volumeForRead(filePath);
-  return volume ? blobToFileContent(await readVolumeBlob(volume, filePath)) : readSandboxFile(filePath, baseUrl);
+  return readVia(filePath, baseUrl, async (v) => blobToFileContent(await readVolumeBlob(v, filePath)), () => readSandboxFile(filePath, baseUrl));
 }
 
 /** Read a file as a Blob. `signal` aborts the download. */
 export async function readFileAsBlob(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
   if (drive) return readSessionDriveBlob(drive, signal);
-  const volume = baseUrl ? null : await volumeForRead(filePath);
-  return volume ? readVolumeBlob(volume, filePath, signal) : readSandboxBlob(filePath, baseUrl, signal);
+  return readVia(filePath, baseUrl, (v) => readVolumeBlob(v, filePath, signal), () => readSandboxBlob(filePath, baseUrl, signal));
 }
 
 /** Upload into `targetPath` (/workspace by default), never over an existing file. */
