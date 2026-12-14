@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { ApiError } from '../../http/api-client';
 import { configureKortix } from '../../http/config';
 import {
@@ -12,23 +12,23 @@ import {
   writeWorkspaceVolumeFile,
 } from './workspace-volume';
 
-const realFetch = globalThis.fetch;
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 let calls: Call[] = [];
 let next: { status: number; body: BodyInit } = { status: 200, body: '{}' };
 const respond = (status: number, body: unknown) => (next = { status, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
+const fakeFetch = async (input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
+  const headers: Record<string, string> = {};
+  new Headers(init.headers).forEach((v, k) => (headers[k] = v));
+  calls.push({ url: String(input), method: init.method ?? 'GET', headers, body: init.body });
+  return new Response(next.body, { status: next.status });
+};
+const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(fakeFetch, { preconnect: fetch.preconnect }));
 beforeEach(() => {
   calls = [];
   respond(200, {});
-  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
-    const headers: Record<string, string> = {};
-    new Headers(init.headers).forEach((v, k) => (headers[k] = v));
-    calls.push({ url: String(input), method: init.method ?? 'GET', headers, body: init.body });
-    return new Response(next.body, { status: next.status });
-  }) as unknown as typeof fetch;
 });
-process.on('exit', () => (globalThis.fetch = realFetch));
+afterAll(() => fetchSpy.mockRestore());
 
 configureKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'tok' });
 const last = () => calls[calls.length - 1]!;

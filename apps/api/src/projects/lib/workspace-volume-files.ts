@@ -58,9 +58,9 @@ import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
  * `stopped`: a box exists and is not running (stopped, or failed).
  * `running`: a box is starting or running.
  */
-export type WorkspaceBoxState = 'none' | 'stopped' | 'running';
+type WorkspaceBoxState = 'none' | 'stopped' | 'running';
 
-export interface WorkspaceVolumeView {
+interface WorkspaceVolumeView {
   /** The Platinum volume, `kws-<session_id>`. */
   name: string;
   /** Its Platinum region; null = the home region. */
@@ -84,11 +84,11 @@ export class WorkspaceVolumeFilesError extends Error {
   }
 }
 
-export const WORKSPACE_VOLUME_MOUNTED_MESSAGE =
+const WORKSPACE_VOLUME_MOUNTED_MESSAGE =
   'This session’s computer has its workspace open. Change its files through the computer while it runs.';
 
 /** The box state of one `session_sandboxes` row (none for no row). */
-export function workspaceBoxState(row: { status: string; metadata: Record<string, unknown> | null } | undefined): WorkspaceBoxState {
+function workspaceBoxState(row: { status: string; metadata: Record<string, unknown> | null } | undefined): WorkspaceBoxState {
   if (!row) return 'none';
   if (row.status === 'provisioning' || row.status === 'active') return 'running';
   // An archived box mounts the volume until Platinum confirms it removed.
@@ -107,7 +107,7 @@ const RECENT_COMMITS = 20;
  * Whether a write may go to the volume (the header's conditions), from the box
  * state, the volume, its mounts and its newest commits (box commits included).
  */
-export function workspaceVolumeWritable(
+function workspaceVolumeWritable(
   box: WorkspaceBoxState,
   info: { sync_mode?: string; live_mounts?: number },
   mounts: Pick<VolumeMount, 'unsaved' | 'lastCommitId'>[],
@@ -171,7 +171,7 @@ export async function workspaceVolumeView(sessionId: string, sessionMetadata: un
  * `/workspace/a/b.txt`, `/workspace`, or `a/b.txt` relative to the mount. A
  * path outside the mount, or with a `.` or `..` segment, is refused.
  */
-export function volumePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
+function volumePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
   const value = (raw ?? '').trim();
   const invalid = () => new WorkspaceVolumeFilesError(400, 'invalid_path', 'Invalid path');
   if (value.includes('\0') || value.includes('\\')) throw invalid();
@@ -185,11 +185,11 @@ export function volumePath(raw: string | undefined, opts: { allowRoot: boolean }
 }
 
 /** The box's path of a volume path: `/a/b.txt` → `/workspace/a/b.txt`. */
-export function mountPath(path: string): string {
+function mountPath(path: string): string {
   return path === '/' ? WORKSPACE_VOLUME_MOUNT : `${WORKSPACE_VOLUME_MOUNT}${path}`;
 }
 
-export interface WorkspaceFileEntry {
+interface WorkspaceFileEntry {
   name: string;
   /** The box's path: `/workspace/a/b.txt`. */
   path: string;

@@ -45,7 +45,7 @@ export interface SessionWorkspaceVolume {
 const MOUNT = '/workspace';
 
 /** `filePath` as a /workspace path, or null for a path outside it (`/tmp`, `/drives`). */
-export function workspaceVolumePath(filePath: string): string | null {
+function workspaceVolumePath(filePath: string): string | null {
   const abs = toSandboxAbsolutePath(filePath.trim()).replace(/\/+$/, '') || '/';
   return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
 }
