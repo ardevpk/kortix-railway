@@ -161,5 +161,6 @@ describe('a node view that throws', () => {
     expect(errors).toEqual([]);
     expect(host.textContent).toContain('Around.');
     expect(host.querySelector('[data-node-error]')).not.toBeNull();
+    editor.destroy();
   });
 });

@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 // A real React editor pane in a DOM, as in the app: the doc's mode, its links and its menus.
@@ -15,6 +15,11 @@ Object.assign(globalThis, {
   cancelAnimationFrame: (id: number) => clearTimeout(id),
 });
 Object.defineProperty(globalThis, 'ResizeObserver', { value: class { observe() {} unobserve() {} disconnect() {} }, configurable: true });
+
+// A diagram's picture needs a real browser: here it is its actions only (Edit / Done).
+mock.module('../../primitives/mermaid-renderer', () => ({
+  MermaidRenderer: ({ actions }: { actions?: ReactNode }) => <div className="kx-diagram-picture">{actions}</div>,
+}));
 
 const { MarkdownDoc } = await import('./markdown-doc');
 const { useFilePreviewStore } = await import('../../internal/stores/file-preview-store');
@@ -184,6 +189,18 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
     expect((caption().querySelector('input') as HTMLInputElement | null)?.value).toBe('ts');
     // Switching modes changes no byte of the file.
     expect(changes).toEqual([FILE.replace('Closing paragraph.', 'Closing paragraph!.')]);
+  });
+
+  test("a diagram's source, opened to edit it, closes in Viewing", async () => {
+    const editor = await mount({ value: '```mermaid\ngraph TD; A-->B\n```\n', onChange: () => {} });
+    const source = () => editor.querySelector('.kx-code') as HTMLElement;
+    expect(editor.querySelector('.kx-diagram button')).toBeNull();
+    await click(host.querySelectorAll('[role="tab"]')[1]!);
+    await click(editor.querySelector('.kx-diagram button')!);
+    expect(source().hidden).toBe(false);
+    await click(host.querySelectorAll('[role="tab"]')[0]!);
+    expect(source().hidden).toBe(true);
+    expect(editor.querySelector('.kx-diagram button')).toBeNull();
   });
 
   test('Editing: the caret in a link shows its menu: Open opens it, Remove keeps the text without the link', async () => {
