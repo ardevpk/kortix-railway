@@ -12,14 +12,19 @@
  * A running box is the volume's live copy: its writes reach the volume some
  * seconds later. So a client reads and writes through the box while one runs,
  * and here only while none does. A write is refused with 409
- * `workspace_volume_mounted` unless all three hold:
+ * `workspace_volume_mounted` unless all of these hold:
  * - no box of the session is starting or running (`session_sandboxes`);
  * - Platinum counts no live mount of the volume;
  * - the volume syncs in `drive` mode, or no box mounts it at all. A box that
  *   mounts a `git` volume is its one writer and does not take a write the API
  *   made after its mount; a `drive` volume does (measured on Platinum,
  *   2026-12-14: a file written, one edited, one renamed and a folder made
- *   while the box was stopped all showed in the resumed box, and stayed).
+ *   while the box was stopped all showed in the resumed box, and stayed);
+ * - every write of a box is in the volume: no mount holds unsaved writes, and
+ *   no box commit waits to merge. A box's last commit merges about a second
+ *   after its stop (measured: the mount parked at 1.9 s, the merge landed at
+ *   2.5 s); a write in that window made Platinum keep both versions, the
+ *   box's as a `(conflict …)` copy.
  */
 import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -28,7 +33,11 @@ import {
   DriveStorageError,
   type DriveVolume,
   getDriveVolume,
+  listVolumeCommits,
   listVolumeFiles,
+  listVolumeMounts,
+  type VolumeCommit,
+  type VolumeMount,
   makeVolumeFolder,
   moveVolumeFile,
   readVolumeFile,
@@ -83,10 +92,24 @@ export function workspaceBoxState(row: { status: string; metadata: Record<string
   return 'stopped';
 }
 
-/** Whether a write may go to the volume (the header's three conditions). */
-export function workspaceVolumeWritable(box: WorkspaceBoxState, info: { sync_mode?: string; live_mounts?: number }): boolean {
+/** Newest commits read to find a box commit not merged yet; a merge is newer than the commit it merges. */
+const RECENT_COMMITS = 20;
+
+/**
+ * Whether a write may go to the volume (the header's conditions), from the box
+ * state, the volume, its mounts and its newest commits (box commits included).
+ */
+export function workspaceVolumeWritable(
+  box: WorkspaceBoxState,
+  info: { sync_mode?: string; live_mounts?: number },
+  mounts: Pick<VolumeMount, 'unsaved'>[],
+  recent: Pick<VolumeCommit, 'id' | 'kind' | 'on_head' | 'merged_from'>[],
+): boolean {
   if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
-  return box === 'none' || info.sync_mode === 'drive';
+  if (box !== 'none' && info.sync_mode !== 'drive') return false;
+  if (mounts.some((m) => m.unsaved)) return false;
+  const merged = new Set(recent.flatMap((c) => (c.on_head ? [c.id, ...(c.merged_from ?? [])] : [])));
+  return recent.every((c) => c.kind !== 'side' || merged.has(c.id));
 }
 
 async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {
@@ -114,7 +137,9 @@ function storage(volume: WorkspaceVolume): DriveVolume {
 async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise<{ box: WorkspaceBoxState; writable: boolean }> {
   const box = await readBoxState(sessionId);
   if (box === 'running') return { box, writable: false };
-  return { box, writable: workspaceVolumeWritable(box, await getDriveVolume(storage(volume))) };
+  const at = storage(volume);
+  const [info, mounts, recent] = await Promise.all([getDriveVolume(at), listVolumeMounts(at), listVolumeCommits(at, RECENT_COMMITS, { includeSide: true, signal: AbortSignal.timeout(15_000) })]);
+  return { box, writable: workspaceVolumeWritable(box, info, mounts, recent) };
 }
 
 export async function workspaceVolumeView(sessionId: string, sessionMetadata: unknown): Promise<WorkspaceVolumeView> {

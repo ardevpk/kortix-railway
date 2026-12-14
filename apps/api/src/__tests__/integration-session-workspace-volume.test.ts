@@ -36,6 +36,9 @@ const realFetch = globalThis.fetch;
 let calls: Array<{ method: string; path: string; query: string; headers: Headers; body: string }> = [];
 /** Platinum's volume record: its sync mode and live mounts. */
 let volumeInfo: { sync_mode: string; live_mounts: number } = { sync_mode: 'drive', live_mounts: 0 };
+/** Platinum's mounts of the volume and its newest commits, box (`side`) commits included. */
+let mounts: Array<Record<string, unknown>> = [];
+let commits: Array<Record<string, unknown>> = [];
 let answer: (path: string, method: string, query: URLSearchParams) => Response | undefined = () => undefined;
 let project: Awaited<ReturnType<typeof seedProject>>;
 let ownerSecret = '';
@@ -92,6 +95,8 @@ beforeAll(async () => {
     const custom = answer(url.pathname, method, url.searchParams);
     if (custom) return custom;
     if (method === 'GET' && /^\/v1\/volumes\/[^/]+$/.test(url.pathname)) return Response.json({ name: url.pathname.split('/').pop(), type: 'block', region: 'eu-west', ...volumeInfo });
+    if (method === 'GET' && url.pathname.endsWith('/mounts')) return Response.json({ mounts });
+    if (method === 'GET' && url.pathname.endsWith('/commits')) return Response.json({ commits });
     if (method === 'PUT') return Response.json({ path: url.searchParams.get('path'), size: body.length, version: 'v2' });
     return Response.json({});
   }) as typeof fetch;
@@ -116,6 +121,8 @@ beforeAll(async () => {
 beforeEach(() => {
   calls = [];
   volumeInfo = { sync_mode: 'drive', live_mounts: 0 };
+  mounts = [];
+  commits = [];
   answer = () => undefined;
   __resetPlatinumSandboxOriginsForTests();
 });
@@ -218,6 +225,29 @@ describe('session workspace volume', () => {
 
     volumeInfo = { sync_mode: 'drive', live_mounts: 1 };
     expect((await post(ownerSecret, s, '/files/mkdir', { path: '/workspace/d' })).status).toBe(409);
+    expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`]);
+  });
+
+  test('a stopped box whose last writes are not in the volume yet: refused until its commit merges and its mount holds nothing unsaved', async () => {
+    const s = await volumeSession();
+    await box(s, 'stopped');
+    // The box committed on stop; the merge into the head has not landed (measured: ~0.6 s later).
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0 }];
+    commits = [
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [] },
+      { id: 'vc_merge1', kind: 'merge', on_head: true, merged_from: ['vc_box1'] },
+      { id: 'vc_box1', kind: 'side', on_head: false, merged_from: [] },
+    ];
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'stopped', writable: false });
+    expect(await (await put(ownerSecret, s, '/workspace/a.txt', 'x')).json()).toMatchObject({ code: 'workspace_volume_mounted' });
+
+    commits = [{ id: 'vc_merge2', kind: 'merge', on_head: true, merged_from: ['vc_box2'] }, ...commits];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+
+    mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0 }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096 }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
     expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`]);
   });
 

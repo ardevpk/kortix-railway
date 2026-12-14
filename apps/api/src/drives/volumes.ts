@@ -1379,6 +1379,8 @@ export interface VolumeMount {
   mountPath: string;
   /** Platinum's mount state: `mounted`/`pulling`/`pending`/`unmounting`/`unflushed` on a live guest, `parked` on a stopped one. */
   state: string;
+  /** The mount holds writes not yet committed to the volume (`unflushed`, or `dirty_bytes` above 0). */
+  unsaved: boolean;
 }
 
 /** Every mount of the volume that has not ended, on any sandbox (`GET /v1/volumes/:v/mounts`). */
@@ -1388,6 +1390,7 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
     sandboxId: String(m.sandbox_id ?? ''),
     mountPath: String(m.mount_path ?? ''),
     state: String(m.state ?? ''),
+    unsaved: m.unflushed === true || Number(m.dirty_bytes ?? 0) > 0,
   }));
 }
 
