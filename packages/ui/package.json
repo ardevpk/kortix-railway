@@ -205,7 +205,9 @@
     "./file-tree": "./src/primitives/file-tree.tsx",
     "./file-viewer": "./src/files/viewer/index.ts",
     "./files": "./src/files/index.ts",
+    "./files/file-preview-host": "./src/files/file-preview-host.tsx",
     "./files/project/components/change-request-detail-dialog": "./src/files/project/components/change-request-detail-dialog.tsx",
+    "./files/project/components/drive-upload-tray": "./src/files/project/components/drive-upload-tray.tsx",
     "./files/project/components/file-content-renderer": "./src/files/project/components/file-content-renderer.tsx",
     "./files/project/components/file-thumbnail": "./src/files/project/components/file-thumbnail.tsx",
     "./files/project/context": "./src/files/project/context.tsx",
@@ -316,6 +318,7 @@
     "./internal/lib/error-handler": "./src/internal/lib/error-handler.tsx",
     "./internal/lib/github-installations": "./src/internal/lib/github-installations.ts",
     "./internal/lib/github-user-proof": "./src/internal/lib/github-user-proof.ts",
+    "./internal/lib/held-write-toast": "./src/internal/lib/held-write-toast.ts",
     "./internal/lib/interface-theme-defaults": "./src/internal/lib/interface-theme-defaults.ts",
     "./internal/lib/kortix-cli": "./src/internal/lib/kortix-cli.ts",
     "./internal/lib/manifest-health": "./src/internal/lib/manifest-health.ts",
@@ -1318,9 +1321,17 @@
         "types": "./dist/files/index.d.ts",
         "import": "./dist/files/index.js"
       },
+      "./files/file-preview-host": {
+        "types": "./dist/files/file-preview-host.d.ts",
+        "import": "./dist/files/file-preview-host.js"
+      },
       "./files/project/components/change-request-detail-dialog": {
         "types": "./dist/files/project/components/change-request-detail-dialog.d.ts",
         "import": "./dist/files/project/components/change-request-detail-dialog.js"
+      },
+      "./files/project/components/drive-upload-tray": {
+        "types": "./dist/files/project/components/drive-upload-tray.d.ts",
+        "import": "./dist/files/project/components/drive-upload-tray.js"
       },
       "./files/project/components/file-content-renderer": {
         "types": "./dist/files/project/components/file-content-renderer.d.ts",
@@ -1758,6 +1769,10 @@
       "./internal/lib/github-user-proof": {
         "types": "./dist/internal/lib/github-user-proof.d.ts",
         "import": "./dist/internal/lib/github-user-proof.js"
+      },
+      "./internal/lib/held-write-toast": {
+        "types": "./dist/internal/lib/held-write-toast.d.ts",
+        "import": "./dist/internal/lib/held-write-toast.js"
       },
       "./internal/lib/interface-theme-defaults": {
         "types": "./dist/internal/lib/interface-theme-defaults.d.ts",

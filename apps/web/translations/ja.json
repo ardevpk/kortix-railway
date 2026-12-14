@@ -1392,6 +1392,10 @@
           "name": "ワークスペースキャッシュ",
           "description": "新しいセッションは、Platinum に保存されたこのワークスペースのワークスペースキャッシュから /workspace を復元して始まります。node_modules と pnpm ストアを含む準備済みのチェックアウトが、数分のセットアップではなく約 1 秒で用意されます。ワークスペース管理者が準備済みのセッションをキャッシュとして保存します。オフの場合、各セッションは空の /workspace で始まります。"
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "このワークスペースの新しいセッションは、サンドボックス内の Kortix デーモンではなく、Platinum のマネージド PI エージェントで実行されます。Kortix がワークスペースごとに有効にします。"
+        },
         "sidebar_rail": {
           "name": "サイドバーのアイコンレール",
           "description": "デスクトップでは、サイドバーの横に固定のアイコンレールが表示されます。上部にホーム、検索、その他、下部にヘルプ、カスタマイズ、パネルの切り替えがあります。その他には他のすべてのページが並び、行のピンでそのページをレールに追加できます。パネルを折りたたんだ状態でホーム、スペース、カスタマイズにカーソルを合わせると、その一覧のパネルが表示されます。"
@@ -1411,6 +1415,10 @@
         "artifact_feature_flag": {
           "name": "アーティファクトエディター",
           "description": "ドキュメント、シート、スライドがエディターで開き、横にチャットが表示されます。作成で空のドキュメントやシートを作れます。オフでは読み取り専用で開きます。"
+        },
+        "canvas": {
+          "name": "キャンバス",
+          "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
         },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
@@ -2469,7 +2477,8 @@
       "revertTitle": "変更リクエスト #{number} を取り消しますか？",
       "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
       "revertedToast": "変更リクエスト #{number} を取り消しました",
-      "revertFailed": "変更リクエストを取り消せませんでした。"
+      "revertFailed": "変更リクエストを取り消せませんでした。",
+      "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。"
     }
   },
   "agents": {
@@ -2726,7 +2735,8 @@
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
       "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
-      "trialEnds": "無料トライアル · 初回請求 {date}"
+      "trialEnds": "無料トライアル · 初回請求 {date}",
+      "trialCredits": "トライアル {trial} クレジット、その後は月 {credits} クレジット"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -2820,7 +2830,9 @@
         "raiseAction": "{due}を支払ってアップグレード",
         "cutSummary": "請求も返金もありません。{date}まではプランとクレジットがそのまま残り、その後は{amount} / 月です。",
         "cutAction": "{date}にダウングレード",
-        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。"
+        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。",
+        "convertAction": "今すぐアップグレード · {amount}を支払う",
+        "convertSummary": "無料トライアルを今すぐ終了します。本日{amount}をお支払いいただくと{credits}クレジットがすぐに追加され、以後は本日から毎月{amount}です。"
       },
       "modal": {
         "title": "クレジットのティアを選択",
@@ -2845,6 +2857,7 @@
         "addLine": "クレジットを追加して、エージェントの実行を続けましょう。",
         "raiseLine": "プランを上げて、エージェントの実行を続けましょう。",
         "subscribeLine": "サブスクライブして、エージェントの実行を続けましょう。",
+        "convertLine": "今すぐアップグレードして、エージェントの実行を続けましょう。",
         "switchToMonthly": "月額クレジットをご希望ですか？プランを変更",
         "autoTopupRetired": "このプランでは自動チャージは適用されなくなりました。"
       },
@@ -3728,6 +3741,17 @@
       "notStarted": "開始されませんでした",
       "notStartedSentence": "Kortix はこの同僚を開始できませんでした。何も実行されていません。",
       "policyBlocked": "このワークスペースのポリシーでブロックされています。ワークスペース管理者に許可を依頼してください。"
+    },
+    "web": {
+      "searched": "ウェブを検索しました",
+      "searching": "ウェブを検索中",
+      "read": "読み込みました",
+      "reading": "読み込み中",
+      "fetched": "取得しました",
+      "fetching": "取得中",
+      "results": "結果",
+      "searches": "{count, plural, other {# 件の検索}}",
+      "pages": "{count, plural, other {# ページ}}"
     }
   },
   "agentRunLimit": {
@@ -9216,7 +9240,9 @@
       "line869JsxTextUncommittedChanges": "このセッションで変更されました",
       "line915JsxTextInvalidJson": "無効な JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提案する",
+      "suggestTitle": "提案として送信 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "サーバーに到達できません",
@@ -21836,7 +21862,9 @@
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "登録",
       "text13264d868d92": "登録してツールを接続し、最初の承認ゲートが実行中のエージェントを止める様子をご覧ください。すべてを自分の環境で動かしたい場合はセルフホストできます。",
-      "text78b4910d7a6a": "新しいワークスペースは 7 日間の無料トライアルで始まります：500 クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、キャンセルするまでトライアルが Credits プランになります。有料プランはクレジット制です。月額を選び、メンバーは無料で無制限、1 つのプールでワークスペース全体をカバーします。セルフホストでは、インフラを自分で運用し、コンピュートとモデルの費用を自分で支払います。"
+      "text78b4910d7a6a": "新しいワークスペースは 7 日間の無料トライアルで始まります：500 クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、キャンセルするまでトライアルが Credits プランになります。有料プランはクレジット制です。月額を選び、メンバーは無料で無制限、1 つのプールでワークスペース全体をカバーします。セルフホストでは、インフラを自分で運用し、コンピュートとモデルの費用を自分で支払います。",
+      "fileScopeInvalid": "選んだファイルを使えませんでした。自分のフォルダー内のファイルを選んでください。",
+      "fileScopeUnavailable": "このワークスペースではファイルの選択がオフです。再読み込みしてもう一度送信してください。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -23224,7 +23252,8 @@
     "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
     "toolsSummaryOutsideRole": "ロール外 {count}",
     "toolsGroupOutsideRole": "ロール外 {count}",
-    "toolsNotInRoleShort": "ロール外"
+    "toolsNotInRoleShort": "ロール外",
+    "toolsAgentRulesInYaml": "ここでの {agent} のルールは {file} で設定されています。変更するにはそのファイルを編集してください。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23984,7 +24013,62 @@
     "emptyWorkspaces": "ファイルのないワークスペース {count, plural, other {# 件}}",
     "storageMoreWorkspaces": "他 {count, plural, other {# 件のワークスペース}}",
     "storageWorkspaceLimit": "各ワークスペースの上限は {limit} です",
-    "storageShowFewer": "表示を減らす"
+    "storageShowFewer": "表示を減らす",
+    "folderShare": {
+      "description": "このフォルダーを開ける人を選びます。ユーザーとチームはファイルで開きます。選んだエージェントのすべてのセッションがマウントします。",
+      "configDescription": "ワークスペース設定のこの部分を閲覧、編集、共有できる人を選びます。閲覧のみの人による変更はレビュー待ちになります。",
+      "audienceAdminsDescription": "ワークスペースのマネージャーが開けます。追加するまで他の人は使えません。",
+      "audienceSpecific": "特定のユーザー",
+      "audienceSpecificDescription": "選んだユーザー、チーム、エージェントとワークスペースのマネージャーが開けます。選んだエージェントのすべてのセッションがマウントします。",
+      "audienceSpecificPeopleDescription": "選んだユーザーとチーム、ワークスペースのマネージャーが開けます。",
+      "peopleWithAccess": "アクセス権のあるユーザー",
+      "addPeopleAgents": "ユーザー、チーム、エージェントを追加",
+      "addPeople": "ユーザーまたはチームを追加",
+      "resultSpecific": "{count, plural, other {ワークスペースのマネージャーと選んだ # 件がこのフォルダーを開けます。}}",
+      "viewOnly": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "noAccess": "アクセス権なし",
+      "everyone": "ワークスペースの全員",
+      "everyoneAgentsMeta": "各ユーザーが使えるエージェントのみ",
+      "roleMeta": "このロールを持つ全員",
+      "generalTitle": "一般アクセス",
+      "addRole": "ロールを追加",
+      "generalNotStored": "このワークスペースは一般アクセスをまだ保存していないため、ロールに従い、ここでは変更できません。",
+      "agentEditWarning": "エージェントの定義を編集できる人は、そのエージェントが自分のアクセス権で行うことを変更できます。編集権限は、そのアクセス権をすべて使える人にだけ与えてください。",
+      "titleRestricted": "アクセス権のあるユーザーのみ",
+      "titleEveryone": "全員: {level}",
+      "titleShared": "{names} と共有中",
+      "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
+      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
+      "agentsLevel": {
+        "read": "使用するエージェントを閲覧可",
+        "write": "使用するエージェントを編集可",
+        "manage": "使用するエージェントを共有可"
+      },
+      "titleAgentUsers": "{agent} を使えるすべての人: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "level_insufficient": "ここでのアクセス権では、この変更はできません。",
+      "principal_not_accepted": "この種類のメンバーとは共有できません。",
+      "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
+      "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
+      "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
+      "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
+      "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
+      "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
+      "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
+      "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
+      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+    },
+    "suggestion": {
+      "sent": "提案として送信しました",
+      "request": "変更リクエスト #{number} はレビュー待ちです。",
+      "open": "開く"
+    }
   },
   "genui": {
     "showData": "データを表示",
@@ -25822,7 +25906,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "このエージェントが作業するチャンネル。engineeringやsalesなどの識別子を指定します。空欄の場合はワークスペース全体です。",
       "spacePlaceholder": "例: engineering",
-      "railAbilities": "機能"
+      "railAbilities": "機能",
+      "suggestChanges": "変更を提案",
+      "suggestNote": "{changed}。このエージェントの管理権限を持つ人が承認します。",
+      "accessSuggestNote": "アクセスの変更は提案になります。このエージェントの管理権限を持つ人が承認します。",
+      "suggestionOpen": "提案 #{number} が未処理"
     },
     "myKortix": {
       "allowed": "許可",
@@ -26346,7 +26434,8 @@
           "saved": "保存済み",
           "saving": "保存中…",
           "unsaved": "未保存",
-          "error": "保存されていません"
+          "error": "保存されていません",
+          "theirs": "エージェントの変更を保持しました。元に戻すとあなたの変更に戻ります"
         },
         "done": "完了",
         "loadFailed": "このボードを開けませんでした",
@@ -28696,7 +28785,13 @@
     "artifactSlides": "スライド",
     "artifactPdf": "PDF",
     "artifactCanvas": "キャンバス",
-    "artifactUpdated": "更新日: {date}"
+    "artifactUpdated": "更新日: {date}",
+    "cardPullRequest": "プルリクエスト",
+    "cardIssue": "Issue",
+    "cardCommit": "コミット",
+    "cardLinearIssue": "Linear の課題",
+    "cardGithubUser": "GitHub アカウント",
+    "cardGithubRepo": "リポジトリ"
   },
   "subscriptionUsage": {
     "fiveHour": "5時間",
@@ -30033,28 +30128,26 @@
       "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
       "openAsk": "開く",
       "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}",
-      "reminder": "リマインダー · {time}",
-      "reminderRecurring": "繰り返しリマインダー · {time}",
+      "reminder": "リマインダー",
+      "reminderRecurring": "繰り返しリマインダー",
       "remindMe": "リマインド",
       "remindIn1Hour": "1時間後",
       "remindLaterToday": "今日のあとで",
       "remindTomorrow": "明日",
       "remindPrompt": "リマインド: {text}",
       "reminderSet": "{time} にリマインダーを設定しました",
-      "reminderFailed": "リマインダーを設定できませんでした",
-      "postedCaption": "{name} · {age}に投稿",
-      "postWriting": "{name} · 入力中"
+      "reminderFailed": "リマインダーを設定できませんでした"
     },
     "panel": {
       "label": "{name} の詳細",
-      "title": "詳細",
       "close": "閉じる",
       "unsaved": "未保存の変更",
       "discard": "破棄",
       "save": "保存",
       "browser": "ブラウザ",
       "files": "ファイル",
-      "terminal": "ターミナル"
+      "terminal": "ターミナル",
+      "more": "ツールとフォルダー"
     },
     "tabs": {
       "work": "タスク",
@@ -30286,9 +30379,7 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}",
-      "stepOf": "ステップ {current} / {total}",
-      "openWorkingSession": "作業セッションを開く"
+      "earlierSteps": "{count, plural, other {以前のステップ#件}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30388,7 @@
     "tabsLabel": "タスクの表示",
     "tabs": {
       "all": "すべて",
+      "suggested": "提案",
       "scheduled": "予定"
     },
     "groups": {
@@ -30326,7 +30418,9 @@
       "markDone": "「{title}」を完了にする",
       "more": "「{title}」のその他の操作",
       "open": "開く",
-      "waiting": "あなたの回答を待っています"
+      "waiting": "あなたの回答を待っています",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "タスクを追加",
@@ -30342,12 +30436,29 @@
     },
     "empty": {
       "title": "タスクはまだありません",
-      "description": "エージェントが引き受けたタスクがここに表示されます。",
-      "action": "タスクを追加"
+      "description": "上でタスクを追加するか、提案から始めましょう。",
+      "viewSuggestions": "提案を見る",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "予定はありません",
       "description": "時刻付きのタスクとリマインダーがここに表示されます。"
+    },
+    "suggested": {
+      "ask": "タスクを提案",
+      "askBot": "タスクをさらに提案",
+      "looking": "{bot}がタスクを探しています…",
+      "lookingIn": "{bot} が {apps} を確認しています…",
+      "emptyTitle": "提案はまだありません",
+      "emptyDescription": "{bot}に、接続済みのアプリで仕事を探すよう頼みます。",
+      "noneTitle": "今は提案がありません",
+      "noneDescription": "{bot}がチャットで理由を伝えます。",
+      "noAppsTitle": "接続済みのアプリはありません",
+      "noAppsDescription": "アプリを接続すると、{bot} が作業を見つけます。",
+      "connect": "アプリを接続",
+      "start": "開始",
+      "startTask": "「{title}」を開始",
+      "dismiss": "「{title}」を閉じる"
     },
     "loadFailed": "タスクを読み込めませんでした",
     "loadFailedDescription": "接続を確認して、もう一度お試しください。",
@@ -30361,7 +30472,6 @@
       "markDone": "完了にする",
       "rename": "名前を変更",
       "renameLabel": "タスクのタイトル",
-      "openSession": "セッションを開く",
       "reopen": "再開",
       "archive": "アーカイブ",
       "remindMe": "リマインド",
@@ -30395,7 +30505,15 @@
       "reopenFailed": "タスクを再開できませんでした",
       "replyFailed": "返信を送信できませんでした",
       "reminderSet": "{time}にリマインドします",
-      "reminderFailed": "リマインダーを設定できませんでした"
+      "reminderFailed": "リマインダーを設定できませんでした",
+      "started": "タスクを開始しました",
+      "startFailed": "タスクを開始できませんでした",
+      "dismissFailed": "提案を閉じられませんでした",
+      "dismissed": "提案を閉じました",
+      "suggestFailed": "依頼が{bot}に届きませんでした",
+      "suggestLimit": "先に提案を開始するか閉じてください",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -30494,6 +30612,7 @@
     "tryAgain": "再試行",
     "heldTitle": "人の承認待ち",
     "heldDescription": "人が承認する必要があるエージェントの変更です。",
+    "suggestionsDescription": "人による承認を待っている変更です。",
     "heldReview": "確認",
     "heldAutomerge": "このエージェントは設定の変更を自分で適用できません。",
     "historyTitle": "すべてのバージョン",
@@ -30530,7 +30649,22 @@
     "fileRestoredToast": "ファイルを復元しました",
     "restoredToast": "バージョンを復元しました",
     "revertFailed": "バージョンを取り消せませんでした",
-    "restoreFailed": "バージョンを復元できませんでした"
+    "restoreFailed": "バージョンを復元できませんでした",
+    "suggestionBy": "{author} による提案",
+    "suggestionNeeds": "承認には {paths} の {level} が必要です",
+    "acceptSuggestion": "提案を承認",
+    "rejectSuggestion": "提案を却下",
+    "acceptedToast": "提案を承認しました",
+    "rejectedToast": "提案を却下しました",
+    "acceptFailed": "提案を承認できませんでした",
+    "rejectFailed": "提案を却下できませんでした",
+    "suggestionChanged": "この提案は開いた後に変更されました。何も承認されていません。下の新しいバージョンを確認してから承認してください。",
+    "historyOf": "{path} の履歴",
+    "fileHistory": "ファイル履歴",
+    "showAllVersions": "すべてのバージョンを表示",
+    "historyErrorTitle": "ファイル履歴を読み込めませんでした",
+    "historyEmptyTitle": "このファイルのバージョンはありません",
+    "historyEmptyDescription": "{path} を変更したバージョンがここに表示されます。"
   },
   "connectorEvents": {
     "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
@@ -30761,7 +30895,10 @@
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
-    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
+    "declaredTitle": "{file} で設定",
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}",
+    "runsAsHidden": "既定では別のメンバーのアカウントで実行されます"
   },
   "agentChannels": {
     "title": "チャネル",
@@ -30888,5 +31025,34 @@
         "listNote": "後で接続したアプリは、オンにするまで {name} ではオフのままです。"
       }
     }
+  },
+  "fileScope": {
+    "label": "あなたのファイル",
+    "all": "すべてのファイル",
+    "none": "ファイルなし",
+    "choose": "ファイルを選択…",
+    "picked": "{count} 件を選択",
+    "chipAll": "あなたのファイル: すべて",
+    "chipNone": "あなたのファイル: なし",
+    "chipPicked": "あなたのファイル: {count} 件を選択",
+    "pickerTitle": "ファイルを選択",
+    "pickerSessionDescription": "このセッションには選んだものだけが見えます。Memory は常に含まれます。",
+    "pickerAgentDescription": "{agent} で開始するセッションには選んだものだけが見えます。Memory は常に含まれます。",
+    "pickerRoot": "あなたのファイル",
+    "pickerPath": "フォルダーのパス",
+    "pickerEmpty": "このフォルダーは空です",
+    "pickerLoadError": "ファイルを読み込めませんでした",
+    "pickerLimit": "選択できるのはファイルとフォルダー合わせて {max} 件までです",
+    "insidePicked": "ここにあるものはすべてフォルダーごと含まれます",
+    "memoryAlways": "常に含まれます",
+    "pick": "{name} を選択",
+    "open": "{name} を開く",
+    "useFiles": "これらのファイルを使う",
+    "saveDefault": "デフォルトを保存",
+    "cancel": "キャンセル",
+    "retry": "もう一度",
+    "sectionTitle": "あなたのセッション",
+    "rowHelp": "あなたが開始するセッションの自分用デフォルトです。Memory は常に含まれます。",
+    "savedToast": "デフォルトを保存しました"
   }
 }

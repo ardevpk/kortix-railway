@@ -892,6 +892,10 @@ const catalog = {
           "name": "Workspace cache",
           "description": "New sessions start with /workspace restored from this workspace's saved cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A workspace admin saves a prepared session as the cache. Off, every session starts with an empty /workspace."
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "New sessions in this workspace run on Platinum's managed PI agents instead of the Kortix daemon in the sandbox. Kortix turns it on, one workspace at a time."
+        },
         "sidebar_rail": {
           "name": "Sidebar rail",
           "description": "On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on a row puts that page on the rail. With the panel collapsed, hovering Home, Spaces or Customize shows the panel on that list."
@@ -911,6 +915,10 @@ const catalog = {
         "artifact_feature_flag": {
           "name": "Artifact editors",
           "description": "Docs, sheets and slides open as editors, with a chat beside them, and Create makes a blank doc or sheet. Off, they open read-only."
+        },
+        "canvas": {
+          "name": "Canvas",
+          "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
         },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
@@ -1882,7 +1890,8 @@ const catalog = {
       "revertTitle": "Revert change request #{number}?",
       "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
       "revertedToast": "Change request #{number} reverted",
-      "revertFailed": "Could not revert the change request."
+      "revertFailed": "Could not revert the change request.",
+      "suggestionChanged": "This suggestion changed: review it again before you accept it."
     }
   },
   "agents": {
@@ -2222,94 +2231,6 @@ const catalog = {
     }
   },
   "tools": {
-    "executeCommand": "Executing Command",
-    "checkCommandOutput": "Checking Command Output",
-    "terminateCommand": "Terminating Command",
-    "listCommands": "Listing Commands",
-    "createFile": "Creating File",
-    "deleteFile": "Deleting File",
-    "fullFileRewrite": "Rewriting File",
-    "strReplace": "Editing Text",
-    "editFile": "Editing File",
-    "uploadFile": "Uploading File",
-    "createDocument": "Creating Document",
-    "updateDocument": "Updating Document",
-    "readDocument": "Reading Document",
-    "listDocuments": "Listing Documents",
-    "deleteDocument": "Deleting Document",
-    "createTasks": "Creating Tasks",
-    "updateTasks": "Updating Tasks",
-    "browserNavigateTo": "Navigating to Page",
-    "browserAct": "Performing Action",
-    "browserExtractContent": "Extracting Content",
-    "browserScreenshot": "Taking Screenshot",
-    "executeDataProviderCall": "Calling data provider",
-    "getDataProviderEndpoints": "Getting endpoints",
-    "ask": "Ask",
-    "wait": "Wait",
-    "complete": "Completing Task",
-    "crawlWebpage": "Crawling Website",
-    "exposePort": "Exposing Port",
-    "scrapeWebpage": "Scraping Website",
-    "webSearch": "Searching Web",
-    "loadImage": "Loading Image",
-    "createPresentationOutline": "Creating Presentation Outline",
-    "createPresentation": "Creating Presentation",
-    "presentPresentation": "Presenting",
-    "clearImagesFromContext": "Clearing Images from context",
-    "imageSearch": "Searching Image",
-    "createSheet": "Creating Sheet",
-    "updateSheet": "Updating Sheet",
-    "viewSheet": "Viewing Sheet",
-    "analyzeSheet": "Analyzing Sheet",
-    "visualizeSheet": "Visualizing Sheet",
-    "formatSheet": "Formatting Sheet",
-    "updateAgent": "Updating Worker",
-    "getCurrentAgentConfig": "Getting Worker Config",
-    "searchMcpServers": "Searching MCP Servers",
-    "getMcpServerTools": "Getting MCP Server Tools",
-    "configureMcpServer": "Configuring MCP Server",
-    "getPopularMcpServers": "Getting Popular MCP Servers",
-    "testMcpServerConnection": "Testing MCP Server Connection",
-    "listAppEventTriggers": "Finding event triggers",
-    "createEventTrigger": "Creating event trigger",
-    "getProjectStructure": "Getting Project Structure",
-    "buildProject": "Building Project",
-    "makePhoneCall": "Making Phone Call",
-    "endCall": "Ending Call",
-    "getCallDetails": "Getting Call Details",
-    "listCalls": "Listing Calls",
-    "monitorCall": "Monitoring Call",
-    "waitForCallCompletion": "Waiting for Completion",
-    "getPaperDetails": "Getting Paper Details",
-    "searchAuthors": "Searching Authors",
-    "getAuthorDetails": "Getting Author Details",
-    "getAuthorPapers": "Getting Author Papers",
-    "getPaperCitations": "Getting Paper Citations",
-    "getPaperReferences": "Getting Paper References",
-    "paperSearch": "Searching for Papers",
-    "discoverUserMcpServers": "Discovering tools",
-    "createCredentialProfile": "Creating connection",
-    "getCredentialProfiles": "Getting connections",
-    "configureProfileForAgent": "Adding tools to Worker",
-    "createNewAgent": "Creating New Worker",
-    "searchMcpServersForAgent": "Searching MCP Servers",
-    "createCredentialProfileForAgent": "Creating Connection",
-    "discoverMcpToolsForAgent": "Discovering MCP Tools",
-    "configureAgentConnector": "Configuring Worker Connector",
-    "createAgentScheduledTrigger": "Creating Scheduled Trigger",
-    "listAgentScheduledTriggers": "Listing Worker Scheduled Triggers",
-    "executingTool": "Executing tool",
-    "toolExecutedSuccessfully": "Tool executed successfully",
-    "toolExecutionFailed": "Tool execution failed",
-    "input": "Input",
-    "output": "Output",
-    "copyFileContent": "Copy file content",
-    "fileContentCopied": "File content copied to clipboard",
-    "failedToCopyFileContent": "Failed to copy file content",
-    "noContentAvailable": "No Content Available",
-    "noContentDescription": "This tool execution did not produce any input or output content to display.",
-    "tool": "Tool",
     "codemode": {
       "ranScript": "Ran script",
       "runningScript": "Running script",
@@ -2467,6 +2388,17 @@ const catalog = {
       "notStarted": "Didn’t start",
       "notStartedSentence": "Kortix couldn’t start this colleague. Nothing ran.",
       "policyBlocked": "Blocked by this workspace’s policy. Ask a workspace admin to allow it."
+    },
+    "web": {
+      "searched": "Searched the web",
+      "searching": "Searching the web",
+      "read": "Read",
+      "reading": "Reading",
+      "fetched": "Fetched",
+      "fetching": "Fetching",
+      "results": "Results",
+      "searches": "{count, plural, one {# search} other {# searches}}",
+      "pages": "{count, plural, one {# page} other {# pages}}"
     }
   },
   "agentScope": {
@@ -2985,7 +2917,9 @@ const catalog = {
       "line869JsxTextUncommittedChanges": "Changed in this session",
       "line915JsxTextInvalidJson": "Invalid JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggest",
+      "suggestTitle": "Send as a suggestion (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server not reachable",
@@ -6690,7 +6624,9 @@ const catalog = {
       "triggerDueNow": "Due now",
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "Sign up",
-      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models."
+      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
+      "fileScopeInvalid": "Could not use the files you picked. Pick files inside your own folder.",
+      "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -7970,7 +7906,8 @@ const catalog = {
     "toolsAgentSharedSet": "{agent} uses the rule set \"{set}\". Changes here apply to every agent on it.",
     "toolsSummaryOutsideRole": "{count} outside its role",
     "toolsGroupOutsideRole": "{count} outside its role",
-    "toolsNotInRoleShort": "Not in role"
+    "toolsNotInRoleShort": "Not in role",
+    "toolsAgentRulesInYaml": "{agent}'s rules here are set in {file}. Edit that file to change them."
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -8696,7 +8633,62 @@ const catalog = {
     "emptyWorkspaces": "{count, plural, one {# workspace holds} other {# workspaces hold}} no files",
     "storageMoreWorkspaces": "{count, plural, one {# more workspace} other {# more workspaces}}",
     "storageWorkspaceLimit": "Each workspace holds up to {limit}",
-    "storageShowFewer": "Show fewer"
+    "storageShowFewer": "Show fewer",
+    "folderShare": {
+      "description": "Choose who can open this folder. People and teams open it in Files. Every session of a picked agent mounts it.",
+      "configDescription": "Choose who can view, edit or share this part of the workspace setup. A change from someone who can only view waits for review.",
+      "audienceAdminsDescription": "Workspace managers can open it. Nobody else gets it until you add them.",
+      "audienceSpecific": "Specific people",
+      "audienceSpecificDescription": "The people, teams and agents you pick can open it, plus workspace managers. Every session of a picked agent mounts it.",
+      "audienceSpecificPeopleDescription": "The people and teams you pick can open it, plus workspace managers.",
+      "peopleWithAccess": "People with access",
+      "addPeopleAgents": "Add people, teams or agents",
+      "addPeople": "Add people or teams",
+      "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
+      "viewOnly": "Only someone who can share this can change who has access.",
+      "noAccess": "No access",
+      "everyone": "Everyone in the workspace",
+      "everyoneAgentsMeta": "Only the agents each person may use",
+      "roleMeta": "Everyone with this role",
+      "generalTitle": "General access",
+      "addRole": "Add a role",
+      "generalNotStored": "This workspace doesn't store general access yet, so it follows the roles and can't change here.",
+      "agentEditWarning": "Whoever can edit an agent's definition can change what the agent does with its own access. Give edit only to people who may use all of that access.",
+      "titleRestricted": "Only people with access",
+      "titleEveryone": "Everyone: {level}",
+      "titleShared": "Shared with {names}",
+      "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
+      "panelDescription": "People, teams and agents with access get this folder and everything in it.",
+      "agentsLevel": {
+        "read": "Can view the agents they use",
+        "write": "Can edit the agents they use",
+        "manage": "Can share the agents they use"
+      },
+      "titleAgentUsers": "Everyone who may use {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "level_insufficient": "Your access here doesn't allow this change.",
+      "principal_not_accepted": "This can't be shared with that kind of member.",
+      "session_cannot_share": "A session can't change who has access. Change it here in Files.",
+      "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
+      "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
+      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Agents instead.",
+      "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
+      "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
+      "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
+      "files_reserved_name_taken": "A top folder already uses a reserved name: {folders}. Rename it, then try again.",
+      "files_move_crosses_config": "Nothing moves between Files and the workspace setup.",
+      "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
+      "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
+      "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
+      "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+    },
+    "suggestion": {
+      "sent": "Sent as a suggestion",
+      "request": "Change request #{number} waits for review.",
+      "open": "Open"
+    }
   },
   "genui": {
     "showData": "Show data",
@@ -9126,7 +9118,11 @@ const catalog = {
       "tabCapabilities": "Capabilities",
       "spaceHelp": "The channel this agent works in: a slug like engineering or sales. Empty: Workspace-wide.",
       "spacePlaceholder": "e.g. engineering",
-      "railAbilities": "Abilities"
+      "railAbilities": "Abilities",
+      "suggestChanges": "Suggest changes",
+      "suggestNote": "{changed}. A person with manage on this agent accepts them.",
+      "accessSuggestNote": "Access changes are suggestions. A person with manage on this agent accepts them.",
+      "suggestionOpen": "Suggestion #{number} open"
     },
     "myKortix": {
       "allowed": "Allowed",
@@ -9620,7 +9616,8 @@ const catalog = {
           "saved": "Saved",
           "saving": "Saving…",
           "unsaved": "Unsaved",
-          "error": "Not saved"
+          "error": "Not saved",
+          "theirs": "Kept the agent's change. Undo for yours"
         },
         "done": "Done",
         "loadFailed": "Could not open this board",
@@ -11898,7 +11895,13 @@ const catalog = {
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
     "artifactCanvas": "Canvas",
-    "artifactUpdated": "Updated {date}"
+    "artifactUpdated": "Updated {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear issue",
+    "cardGithubUser": "GitHub account",
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5-hour",
@@ -13032,28 +13035,26 @@ const catalog = {
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
-      "reminder": "Reminder · {time}",
-      "reminderRecurring": "Recurring reminder · {time}",
+      "reminder": "Reminder",
+      "reminderRecurring": "Recurring reminder",
       "remindMe": "Remind me",
       "remindIn1Hour": "In 1 hour",
       "remindLaterToday": "Later today",
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "postedCaption": "{name} · posted {age}",
-      "postWriting": "{name} · writing"
+      "reminderFailed": "The reminder was not set"
     },
     "panel": {
       "label": "{name} details",
-      "title": "Details",
       "close": "Close",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
       "save": "Save",
       "browser": "Browser",
       "files": "Files",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Tools and folder"
     },
     "tabs": {
       "work": "Tasks",
@@ -13285,9 +13286,7 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
-      "stepOf": "Step {current} of {total}",
-      "openWorkingSession": "Open working session"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     }
   },
   "botTasks": {
@@ -13296,6 +13295,7 @@ const catalog = {
     "tabsLabel": "Task views",
     "tabs": {
       "all": "All",
+      "suggested": "Suggested",
       "scheduled": "Scheduled"
     },
     "groups": {
@@ -13325,7 +13325,9 @@ const catalog = {
       "markDone": "Mark “{title}” as done",
       "more": "More actions for “{title}”",
       "open": "Open",
-      "waiting": "Waiting for your answer"
+      "waiting": "Waiting for your answer",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Add a task",
@@ -13341,12 +13343,29 @@ const catalog = {
     },
     "empty": {
       "title": "No tasks yet",
-      "description": "Tasks your agents take on show up here.",
-      "action": "Add a task"
+      "description": "Add a task above, or start from a suggestion.",
+      "viewSuggestions": "View suggestions",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nothing scheduled",
       "description": "Timed tasks and reminders show up here."
+    },
+    "suggested": {
+      "ask": "Suggest tasks",
+      "askBot": "Suggest more tasks",
+      "looking": "{bot} is looking for tasks…",
+      "lookingIn": "{bot} is looking through {apps}…",
+      "emptyTitle": "No suggestions yet",
+      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
+      "noneTitle": "Nothing to suggest right now",
+      "noneDescription": "{bot} says why in the chat.",
+      "noAppsTitle": "No app connected",
+      "noAppsDescription": "Connect an app so {bot} can find work for you.",
+      "connect": "Connect an app",
+      "start": "Start",
+      "startTask": "Start “{title}”",
+      "dismiss": "Dismiss “{title}”"
     },
     "loadFailed": "Tasks did not load",
     "loadFailedDescription": "Check the connection, then try again.",
@@ -13360,8 +13379,7 @@ const catalog = {
       "markDone": "Mark as done",
       "rename": "Rename",
       "renameLabel": "Task title",
-      "openSession": "Open session",
-      "reopen": "Re-open",
+      "reopen": "Reopen",
       "archive": "Archive",
       "remindMe": "Remind me",
       "remind": {
@@ -13391,10 +13409,18 @@ const catalog = {
       "addFailed": "The task was not added",
       "limit": "Too many tasks started. Try again at {time}.",
       "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not re-opened",
+      "reopenFailed": "The task was not reopened",
       "replyFailed": "The reply was not sent",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set"
+      "reminderFailed": "The reminder was not set",
+      "started": "Task started",
+      "startFailed": "The task was not started",
+      "dismissFailed": "The suggestion was not dismissed",
+      "dismissed": "Suggestion dismissed",
+      "suggestFailed": "The request did not reach {bot}",
+      "suggestLimit": "Start or dismiss a suggestion first",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -13493,6 +13519,7 @@ const catalog = {
     "tryAgain": "Try again",
     "heldTitle": "Waiting for a person",
     "heldDescription": "Changes an agent made that a person must approve.",
+    "suggestionsDescription": "Changes that wait for a person to accept them.",
     "heldReview": "Review",
     "heldAutomerge": "The agent may not apply config changes on its own.",
     "historyTitle": "All versions",
@@ -13529,7 +13556,22 @@ const catalog = {
     "fileRestoredToast": "File restored",
     "restoredToast": "Version restored",
     "revertFailed": "Could not revert the version",
-    "restoreFailed": "Could not restore the version"
+    "restoreFailed": "Could not restore the version",
+    "suggestionBy": "Suggested by {author}",
+    "suggestionNeeds": "Accepting it needs {level} on {paths}",
+    "acceptSuggestion": "Accept suggestion",
+    "rejectSuggestion": "Reject suggestion",
+    "acceptedToast": "Suggestion accepted",
+    "rejectedToast": "Suggestion rejected",
+    "acceptFailed": "Could not accept the suggestion",
+    "rejectFailed": "Could not reject the suggestion",
+    "suggestionChanged": "This suggestion changed after you opened it. Nothing was accepted. Review the new version below, then accept it.",
+    "historyOf": "History of {path}",
+    "fileHistory": "File history",
+    "showAllVersions": "Show all versions",
+    "historyErrorTitle": "Could not load the file history",
+    "historyEmptyTitle": "No versions of this file",
+    "historyEmptyDescription": "Versions that change {path} show up here."
   },
   "connectorEvents": {
     "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
@@ -13743,7 +13785,10 @@ const catalog = {
     "giveAccess": "Give access",
     "connectorAccessDescription": "Who may use each {connector} account, and what each agent may do with it.",
     "accountNoAgents": "No agent uses this account yet",
-    "giveAgentNoneAccount": "Every agent already uses {account}."
+    "giveAgentNoneAccount": "Every agent already uses {account}.",
+    "declaredTitle": "Set in {file}",
+    "declaredOwnRules": "{count, plural, one {Own rules · # rule} other {Own rules · # rules}}",
+    "runsAsHidden": "Runs as another member's account by default"
   },
   "agentChannels": {
     "title": "Channels",
@@ -13799,6 +13844,35 @@ const catalog = {
         "openAll": "Open all {count} in Files"
       }
     }
+  },
+  "fileScope": {
+    "label": "Your files",
+    "all": "All your files",
+    "none": "None of your files",
+    "choose": "Choose files…",
+    "picked": "{count} picked",
+    "chipAll": "Your files: all",
+    "chipNone": "Your files: none",
+    "chipPicked": "Your files: {count} picked",
+    "pickerTitle": "Choose your files",
+    "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
+    "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
+    "pickerRoot": "Your files",
+    "pickerPath": "Folder path",
+    "pickerEmpty": "This folder is empty",
+    "pickerLoadError": "Could not load your files",
+    "pickerLimit": "You can pick up to {max} files and folders",
+    "insidePicked": "Everything here comes with its folder",
+    "memoryAlways": "Always included",
+    "pick": "Pick {name}",
+    "open": "Open {name}",
+    "useFiles": "Use these files",
+    "saveDefault": "Save default",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "sectionTitle": "Your sessions",
+    "rowHelp": "Your own default for sessions you start. Memory always stays.",
+    "savedToast": "Default saved"
   }
 };
 

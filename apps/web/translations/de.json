@@ -1392,6 +1392,10 @@
           "name": "Workspace-Cache",
           "description": "Neue Sessions starten mit /workspace aus dem gespeicherten Workspace-Cache dieses Workspaces auf Platinum: ein vorbereiteter Checkout mit node_modules und pnpm-Store, in etwa einer Sekunde statt minutenlangem Setup. Ein Workspace-Admin speichert eine vorbereitete Session als Cache. Aus: Jede Session startet mit leerem /workspace."
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "Neue Sessions dieses Workspaces laufen auf den verwalteten PI-Agenten von Platinum statt auf dem Kortix-Daemon in der Sandbox. Kortix schaltet es für jeweils einen Workspace ein."
+        },
         "sidebar_rail": {
           "name": "Icon-Leiste der Seitenleiste",
           "description": "Auf dem Desktop steht eine feste Icon-Leiste neben der Seitenleiste: oben Startseite, Suchen und Mehr, unten Hilfe, Anpassen und der Schalter für das Panel. Mehr listet alle anderen Seiten auf, und die Nadel an einer Zeile legt diese Seite auf die Leiste. Bei eingeklapptem Panel zeigt ein Hover über Startseite, Spaces oder Anpassen das Panel mit dieser Liste."
@@ -1411,6 +1415,10 @@
         "artifact_feature_flag": {
           "name": "Artefakt-Editoren",
           "description": "Dokumente, Tabellen und Folien öffnen sich als Editor mit einem Chat daneben, und Erstellen legt ein leeres Dokument oder eine Tabelle an. Aus: Sie öffnen sich schreibgeschützt."
+        },
+        "canvas": {
+          "name": "Canvas",
+          "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
         },
         "change_request_lifecycle": {
           "name": "Lebenszyklus von Änderungsanfragen",
@@ -2469,7 +2477,8 @@
       "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
       "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
       "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
-      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden.",
+      "suggestionChanged": "Dieser Vorschlag hat sich geändert: Prüfe ihn erneut, bevor du ihn annimmst."
     }
   },
   "agents": {
@@ -2726,7 +2735,8 @@
       "scheduledFrom": "→ {amount}/Monat ab {date}",
       "compedUntil": "Kostenlos bis {date}, danach Free",
       "compedNote": "Dieser Workspace behält bis {date} kostenlos den Plan des Workspace, aus dem er abgetrennt wurde. Danach wechselt er zu Free mit monatlichen kostenlosen Credits.",
-      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}"
+      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}",
+      "trialCredits": "{trial} Test-Credits, danach {credits} Credits / Monat"
     },
     "topup": {
       "minimum": "Der Mindestbetrag beträgt {amount}.",
@@ -2820,7 +2830,9 @@
         "raiseAction": "{due} zahlen und upgraden",
         "cutSummary": "Keine Zahlung und keine Erstattung. Plan und Credits bleiben bis {date}; danach zahlen Sie {amount} / Monat.",
         "cutAction": "Downgrade am {date}",
-        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat."
+        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat.",
+        "convertAction": "Jetzt upgraden · {amount} zahlen",
+        "convertSummary": "Beendet deine kostenlose Testphase sofort. Heute {amount} zahlen, {credits} Credits kommen sofort dazu, dann {amount} / Monat ab heute."
       },
       "modal": {
         "title": "Wähle deine Credit-Stufe",
@@ -2845,6 +2857,7 @@
         "addLine": "Füge Credits hinzu, damit deine Agents weiterlaufen.",
         "raiseLine": "Erhöhe deinen Plan, damit deine Agents weiterlaufen.",
         "subscribeLine": "Abonniere, damit deine Agents weiterlaufen.",
+        "convertLine": "Upgrade jetzt, damit deine Agents weiterlaufen.",
         "switchToMonthly": "Lieber monatliche Credits? Plan wechseln",
         "autoTopupRetired": "Automatisches Aufladen gilt für diesen Plan nicht mehr."
       },
@@ -3728,6 +3741,17 @@
       "notStarted": "Nicht gestartet",
       "notStartedSentence": "Kortix konnte diesen Kollegen nicht starten. Es lief nichts.",
       "policyBlocked": "Durch die Richtlinie dieses Workspaces blockiert. Bitte einen Workspace-Admin, es zu erlauben."
+    },
+    "web": {
+      "searched": "Im Web gesucht",
+      "searching": "Sucht im Web",
+      "read": "Gelesen",
+      "reading": "Liest",
+      "fetched": "Abgerufen",
+      "fetching": "Ruft ab",
+      "results": "Ergebnisse",
+      "searches": "{count, plural, one {# Suche} other {# Suchen}}",
+      "pages": "{count, plural, one {# Seite} other {# Seiten}}"
     }
   },
   "agentRunLimit": {
@@ -9216,7 +9240,9 @@
       "line869JsxTextUncommittedChanges": "In dieser Session geändert",
       "line915JsxTextInvalidJson": "Ungültiges JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Vorschlagen",
+      "suggestTitle": "Als Vorschlag senden (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server nicht erreichbar",
@@ -21836,7 +21862,9 @@
       "textae145ed161d9": "Kortix-API",
       "text5e2b8e96503d": "Registrieren",
       "text13264d868d92": "Registriere dich, verbinde ein Tool und sieh zu, wie die erste Freigabe einen Agenten mitten im Lauf stoppt. Hoste es selbst, wenn das Ganze lieber in deiner eigenen Umgebung laufen soll.",
-      "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle."
+      "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle.",
+      "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
+      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -23224,7 +23252,8 @@
     "toolsAgentSharedSet": "{agent} nutzt das Regelset \"{set}\". Änderungen gelten für jeden Agenten darauf.",
     "toolsSummaryOutsideRole": "{count} außerhalb seiner Rolle",
     "toolsGroupOutsideRole": "{count} außerhalb seiner Rolle",
-    "toolsNotInRoleShort": "Nicht in der Rolle"
+    "toolsNotInRoleShort": "Nicht in der Rolle",
+    "toolsAgentRulesInYaml": "Die Regeln von {agent} hier sind in {file} festgelegt. Ändere sie in dieser Datei."
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -23984,7 +24013,62 @@
     "emptyWorkspaces": "{count, plural, one {# Workspace enthält} other {# Workspaces enthalten}} keine Dateien",
     "storageMoreWorkspaces": "{count, plural, one {# weiterer Workspace} other {# weitere Workspaces}}",
     "storageWorkspaceLimit": "Jeder Workspace fasst bis zu {limit}",
-    "storageShowFewer": "Weniger anzeigen"
+    "storageShowFewer": "Weniger anzeigen",
+    "folderShare": {
+      "description": "Wähle, wer diesen Ordner öffnen kann. Personen und Teams öffnen ihn in Dateien. Jede Sitzung eines gewählten Agenten bindet ihn ein.",
+      "configDescription": "Wähle, wer diesen Teil der Workspace-Einrichtung ansehen, bearbeiten oder teilen kann. Eine Änderung von jemandem, der nur ansehen kann, wartet auf Prüfung.",
+      "audienceAdminsDescription": "Workspace-Manager können ihn öffnen. Sonst niemand, bis du jemanden hinzufügst.",
+      "audienceSpecific": "Bestimmte Personen",
+      "audienceSpecificDescription": "Die gewählten Personen, Teams und Agenten können ihn öffnen, dazu Workspace-Manager. Jede Sitzung eines gewählten Agenten bindet ihn ein.",
+      "audienceSpecificPeopleDescription": "Die gewählten Personen und Teams können ihn öffnen, dazu Workspace-Manager.",
+      "peopleWithAccess": "Personen mit Zugriff",
+      "addPeopleAgents": "Personen, Teams oder Agenten hinzufügen",
+      "addPeople": "Personen oder Teams hinzufügen",
+      "resultSpecific": "{count, plural, one {Workspace-Manager und der gewählte Eintrag können diesen Ordner öffnen.} other {Workspace-Manager und die # gewählten Einträge können diesen Ordner öffnen.}}",
+      "viewOnly": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "noAccess": "Kein Zugriff",
+      "everyone": "Alle im Workspace",
+      "everyoneAgentsMeta": "Nur die Agenten, die jede Person nutzen darf",
+      "roleMeta": "Alle mit dieser Rolle",
+      "generalTitle": "Allgemeiner Zugriff",
+      "addRole": "Rolle hinzufügen",
+      "generalNotStored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Er folgt den Rollen und lässt sich hier nicht ändern.",
+      "agentEditWarning": "Wer die Definition eines Agenten bearbeiten kann, kann ändern, was der Agent mit seinem eigenen Zugriff tut. Gib Bearbeiten nur Personen, die diesen ganzen Zugriff nutzen dürfen.",
+      "titleRestricted": "Nur Personen mit Zugriff",
+      "titleEveryone": "Alle: {level}",
+      "titleShared": "Geteilt mit {names}",
+      "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
+      "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
+      "agentsLevel": {
+        "read": "Kann die Agenten ansehen, die sie nutzen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen",
+        "manage": "Kann die Agenten teilen, die sie nutzen"
+      },
+      "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "level_insufficient": "Dein Zugriff hier erlaubt diese Änderung nicht.",
+      "principal_not_accepted": "Dies kann nicht mit dieser Art von Mitglied geteilt werden.",
+      "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
+      "key_scope_insufficient": "Dein Zugriffsschlüssel erlaubt hier keine Änderung des Zugriffs.",
+      "grantee_not_in_workspace": "Diese Person ist nicht in diesem Workspace. Füge sie zuerst dem Workspace hinzu und teile dann.",
+      "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Agents.",
+      "project_folder_not_shareable": "/Project folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
+      "project_folder_follows_repository": "/Project folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
+      "agent_view_follows_release": "Die Ansicht dieses Agenten folgt seiner veröffentlichten Version. Ändere stattdessen den Agenten.",
+      "files_reserved_name_taken": "Ein oberster Ordner nutzt bereits einen reservierten Namen: {folders}. Benenne ihn um und versuche es erneut.",
+      "files_move_crosses_config": "Zwischen Dateien und der Workspace-Einrichtung wird nichts verschoben.",
+      "config_tree_folder_needs_file": "Ein Ordner der Workspace-Einrichtung erscheint, sobald er eine Datei enthält. Speichere eine Datei darin.",
+      "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
+      "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
+      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Agents, /Skills oder /Config festgelegt."
+    },
+    "suggestion": {
+      "sent": "Als Vorschlag gesendet",
+      "request": "Änderungsanfrage #{number} wartet auf Prüfung.",
+      "open": "Öffnen"
+    }
   },
   "genui": {
     "showData": "Daten anzeigen",
@@ -25822,7 +25906,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Der Kanal dieses Agenten: ein Bezeichner wie engineering oder sales. Leer: workspaceweit.",
       "spacePlaceholder": "z. B. engineering",
-      "railAbilities": "Fähigkeiten"
+      "railAbilities": "Fähigkeiten",
+      "suggestChanges": "Änderungen vorschlagen",
+      "suggestNote": "{changed}. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
+      "accessSuggestNote": "Zugriffsänderungen sind Vorschläge. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
+      "suggestionOpen": "Vorschlag #{number} offen"
     },
     "myKortix": {
       "allowed": "Erlaubt",
@@ -26346,7 +26434,8 @@
           "saved": "Gespeichert",
           "saving": "Speichert…",
           "unsaved": "Nicht gespeichert",
-          "error": "Nicht gespeichert"
+          "error": "Nicht gespeichert",
+          "theirs": "Änderung des Agenten behalten. Rückgängig für deine"
         },
         "done": "Fertig",
         "loadFailed": "Dieses Board ließ sich nicht öffnen",
@@ -28696,7 +28785,13 @@
     "artifactSlides": "Folien",
     "artifactPdf": "PDF",
     "artifactCanvas": "Leinwand",
-    "artifactUpdated": "Aktualisiert am {date}"
+    "artifactUpdated": "Aktualisiert am {date}",
+    "cardPullRequest": "Pull Request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear-Issue",
+    "cardGithubUser": "GitHub-Konto",
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",
@@ -30033,28 +30128,26 @@
       "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
       "openAsk": "Öffnen",
       "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}",
-      "reminder": "Erinnerung · {time}",
-      "reminderRecurring": "Wiederkehrende Erinnerung · {time}",
+      "reminder": "Erinnerung",
+      "reminderRecurring": "Wiederkehrende Erinnerung",
       "remindMe": "Erinnere mich",
       "remindIn1Hour": "In 1 Stunde",
       "remindLaterToday": "Später heute",
       "remindTomorrow": "Morgen",
       "remindPrompt": "Erinnere mich an: {text}",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
-      "postedCaption": "{name} · {age} gepostet",
-      "postWriting": "{name} · schreibt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
     },
     "panel": {
       "label": "Details zu {name}",
-      "title": "Details",
       "close": "Schließen",
       "unsaved": "Ungespeicherte Änderungen",
       "discard": "Verwerfen",
       "save": "Speichern",
       "browser": "Browser",
       "files": "Dateien",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Werkzeuge und Ordner"
     },
     "tabs": {
       "work": "Aufgaben",
@@ -30286,9 +30379,7 @@
       },
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
-      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}",
-      "stepOf": "Schritt {current} von {total}",
-      "openWorkingSession": "Arbeitssitzung öffnen"
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30388,7 @@
     "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "all": "Alle",
+      "suggested": "Vorschläge",
       "scheduled": "Geplant"
     },
     "groups": {
@@ -30326,7 +30418,9 @@
       "markDone": "„{title}“ als erledigt markieren",
       "more": "Weitere Aktionen für „{title}“",
       "open": "Öffnen",
-      "waiting": "Wartet auf deine Antwort"
+      "waiting": "Wartet auf deine Antwort",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Aufgabe hinzufügen",
@@ -30342,12 +30436,29 @@
     },
     "empty": {
       "title": "Noch keine Aufgaben",
-      "description": "Aufgaben, die deine Agenten übernehmen, erscheinen hier.",
-      "action": "Aufgabe hinzufügen"
+      "description": "Füge oben eine Aufgabe hinzu oder starte mit einem Vorschlag.",
+      "viewSuggestions": "Vorschläge ansehen",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nichts geplant",
       "description": "Aufgaben mit Uhrzeit und Erinnerungen erscheinen hier."
+    },
+    "suggested": {
+      "ask": "Aufgaben vorschlagen",
+      "askBot": "Weitere Aufgaben vorschlagen",
+      "looking": "{bot} sucht nach Aufgaben…",
+      "lookingIn": "{bot} sieht {apps} durch…",
+      "emptyTitle": "Noch keine Vorschläge",
+      "emptyDescription": "Bitte {bot}, in deinen verbundenen Apps nach Arbeit zu suchen.",
+      "noneTitle": "Gerade nichts vorzuschlagen",
+      "noneDescription": "{bot} nennt den Grund im Chat.",
+      "noAppsTitle": "Keine App verbunden",
+      "noAppsDescription": "Verbinde eine App, damit {bot} Arbeit für dich findet.",
+      "connect": "App verbinden",
+      "start": "Starten",
+      "startTask": "„{title}“ starten",
+      "dismiss": "„{title}“ verwerfen"
     },
     "loadFailed": "Aufgaben wurden nicht geladen",
     "loadFailedDescription": "Prüfe die Verbindung und versuche es erneut.",
@@ -30361,7 +30472,6 @@
       "markDone": "Als erledigt markieren",
       "rename": "Umbenennen",
       "renameLabel": "Aufgabentitel",
-      "openSession": "Sitzung öffnen",
       "reopen": "Wieder öffnen",
       "archive": "Archivieren",
       "remindMe": "Erinnere mich",
@@ -30395,7 +30505,15 @@
       "reopenFailed": "Die Aufgabe wurde nicht wieder geöffnet",
       "replyFailed": "Die Antwort wurde nicht gesendet",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
+      "started": "Aufgabe gestartet",
+      "startFailed": "Die Aufgabe wurde nicht gestartet",
+      "dismissFailed": "Der Vorschlag wurde nicht verworfen",
+      "dismissed": "Vorschlag verworfen",
+      "suggestFailed": "Die Anfrage hat {bot} nicht erreicht",
+      "suggestLimit": "Starte oder verwirf zuerst einen Vorschlag",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -30494,6 +30612,7 @@
     "tryAgain": "Erneut versuchen",
     "heldTitle": "Wartet auf eine Person",
     "heldDescription": "Änderungen eines Agents, die eine Person freigeben muss.",
+    "suggestionsDescription": "Änderungen, die darauf warten, dass eine Person sie annimmt.",
     "heldReview": "Prüfen",
     "heldAutomerge": "Der Agent darf Konfigurationsänderungen nicht selbst übernehmen.",
     "historyTitle": "Alle Versionen",
@@ -30530,7 +30649,22 @@
     "fileRestoredToast": "Datei wiederhergestellt",
     "restoredToast": "Version wiederhergestellt",
     "revertFailed": "Version konnte nicht rückgängig gemacht werden",
-    "restoreFailed": "Version konnte nicht wiederhergestellt werden"
+    "restoreFailed": "Version konnte nicht wiederhergestellt werden",
+    "suggestionBy": "Vorgeschlagen von {author}",
+    "suggestionNeeds": "Zum Annehmen ist {level} auf {paths} nötig",
+    "acceptSuggestion": "Vorschlag annehmen",
+    "rejectSuggestion": "Vorschlag ablehnen",
+    "acceptedToast": "Vorschlag angenommen",
+    "rejectedToast": "Vorschlag abgelehnt",
+    "acceptFailed": "Der Vorschlag konnte nicht angenommen werden",
+    "rejectFailed": "Der Vorschlag konnte nicht abgelehnt werden",
+    "suggestionChanged": "Dieser Vorschlag hat sich geändert, nachdem du ihn geöffnet hast. Nichts wurde angenommen. Prüfe unten die neue Version und nimm sie dann an.",
+    "historyOf": "Verlauf von {path}",
+    "fileHistory": "Dateiverlauf",
+    "showAllVersions": "Alle Versionen zeigen",
+    "historyErrorTitle": "Der Dateiverlauf konnte nicht geladen werden",
+    "historyEmptyTitle": "Keine Versionen dieser Datei",
+    "historyEmptyDescription": "Versionen, die {path} ändern, erscheinen hier."
   },
   "connectorEvents": {
     "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
@@ -30761,7 +30895,10 @@
     "giveAccess": "Zugriff geben",
     "connectorAccessDescription": "Wer jedes {connector}-Konto nutzen darf und was jeder Agent damit tun darf.",
     "accountNoAgents": "Noch kein Agent nutzt dieses Konto",
-    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits."
+    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits.",
+    "declaredTitle": "Festgelegt in {file}",
+    "declaredOwnRules": "{count, plural, one {Eigene Regeln · # Regel} other {Eigene Regeln · # Regeln}}",
+    "runsAsHidden": "Läuft standardmäßig als Konto eines anderen Mitglieds"
   },
   "agentChannels": {
     "title": "Kanäle",
@@ -30888,5 +31025,34 @@
         "listNote": "Später verbundene Apps bleiben für {name} aus, bis du sie einschaltest."
       }
     }
+  },
+  "fileScope": {
+    "label": "Deine Dateien",
+    "all": "Alle deine Dateien",
+    "none": "Keine deiner Dateien",
+    "choose": "Dateien auswählen…",
+    "picked": "{count} ausgewählt",
+    "chipAll": "Deine Dateien: alle",
+    "chipNone": "Deine Dateien: keine",
+    "chipPicked": "Deine Dateien: {count} ausgewählt",
+    "pickerTitle": "Deine Dateien auswählen",
+    "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
+    "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
+    "pickerRoot": "Deine Dateien",
+    "pickerPath": "Ordnerpfad",
+    "pickerEmpty": "Dieser Ordner ist leer",
+    "pickerLoadError": "Deine Dateien konnten nicht geladen werden",
+    "pickerLimit": "Du kannst bis zu {max} Dateien und Ordner auswählen",
+    "insidePicked": "Alles hier gehört zu seinem Ordner",
+    "memoryAlways": "Immer enthalten",
+    "pick": "{name} auswählen",
+    "open": "{name} öffnen",
+    "useFiles": "Diese Dateien verwenden",
+    "saveDefault": "Standard speichern",
+    "cancel": "Abbrechen",
+    "retry": "Nochmal versuchen",
+    "sectionTitle": "Deine Sessions",
+    "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
+    "savedToast": "Standard gespeichert"
   }
 }

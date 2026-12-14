@@ -1,8 +1,8 @@
 ---
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
-status: in progress (started 2026-12-10); A0 to A5.2, A6.1 shipped on dev behind the hidden flag; A1.5, A2.11, A4.3, A4.5, A7.4, A7.5 and the web (A6.2 to A6.7) next
+status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; left: the security review (A8.3), docs (A8.4), the speed measurement (A5.4), one prod folder backfill (A2.15) and the fold into `config_volume` (A8.5, needs the owner's go)
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-11 (decision log, shipped list)
+updated: 2026-12-14 (AD48 to AD57; the role, level and folder matrix of A8.2 passes)
 ---
 
 # Drive-style Access Plan
@@ -68,7 +68,7 @@ change a phase, the phase names them.
 |---|---|
 | A0 | One access function, `pathLevel` (`apps/api/src/iam/path-access.ts`), with today's rules; the flag `path_access`; a guard test that refuses access decisions outside it |
 | A1 | One YAML file per agent with the prompt inside; readable prompt saves; the split at the switch |
-| A2 | Grants on config paths; people and teams count again on Drive; `/Project` takes grants; today's access seeded |
+| A2 | Grants on config paths; people and teams count again on Drive; `/Project` takes grants; today's access seeded; a person's default access is a stored general access per top folder, edited only with manage (A2.12) |
 | A3 | The writer's level decides: save, suggestion or 404; who accepts; the automerge switch is removed |
 | A4 | Every read filters by level, the CLI included |
 | A5 | The box gets the session's view; a person narrows which of their files it sees; revocation reaches running boxes |

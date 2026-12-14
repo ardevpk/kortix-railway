@@ -38,6 +38,7 @@ import {
   type AgentConfigBlock,
   type Bot,
   type BotUpdateInput,
+  connectorRulesHeld,
   getAgentConfig,
   isPrimaryAgent,
   modelRefToKey,
@@ -94,8 +95,9 @@ import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
-import { BotMarkTile } from '../../workspace/bots/bot-status';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
 import { SecretsPage } from '../secrets/secrets-page';
@@ -366,6 +368,7 @@ export function AgentEditor({
   const tTabs = useTranslations('agentEditor.tabs');
   const tCapabilities = useTranslations('agentCapabilities');
   const tIdentity = useTranslations('agentSettings.identity');
+  const heldToast = useHeldWriteToast();
   const locale = useLocale();
   const queryClient = useQueryClient();
   const pathname = useUiPathname();
@@ -487,12 +490,20 @@ export function AgentEditor({
       successToast(t('dialog.saved', { name }));
       return true;
     } catch (error) {
-      errorToast((error as Error)?.message || t('dialog.saveFailed', { name }));
+      // The rules went as a suggestion (202): the rules editor said so, and the draft went with it.
+      if (connectorRulesHeld(error)) return true;
+      // The block went as a suggestion (202, `path_access` on): the draft is the person's suggestion now.
+      const failed = (error as Error)?.message || t('dialog.saveFailed', { name });
+      if (heldToast.toastWriteFailure(error, failed) === 'held') {
+        editor.commit(editor.draft);
+        void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+        return true;
+      }
       return false;
     } finally {
       setSaving(false);
     }
-  }, [dirty, pending, editor, mode, updateConfig, bot, instructionsLocked, updateBot, queryClient, projectId, agent.name, rulesDraft, t, name]);
+  }, [dirty, pending, editor, mode, updateConfig, bot, instructionsLocked, updateBot, queryClient, projectId, agent.name, rulesDraft, t, heldToast, name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
   const discard = useCallback(() => {
     editor.discard();
@@ -666,6 +677,7 @@ export function AgentEditor({
               agentLabel={name}
               kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, 'rules', 'actions')}
               onSaved={onConnectionsSaved}
+              block={draft}
             />
           </div>
         );
