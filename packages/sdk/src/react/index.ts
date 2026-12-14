@@ -289,6 +289,7 @@ export { useSessionModelUsage } from './use-session-model-usage';
 export { useSessionUsage } from './use-session-usage';
 export { RUNNING_SESSIONS_LIMIT, useRunningSessions } from './use-running-sessions';
 export { useChangeRequests, changeRequestsKey, useConfigSuggestions } from './use-change-requests';
+export { useGrantRequests, useRequestAccess } from './use-grant-requests';
 export { useConfigVersion, useConfigVersions } from './use-config-versions';
 export { useConfigExport } from './use-config-export';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
@@ -411,7 +412,23 @@ export * from './use-review-summary';
 // The caller's notification inbox, preferences and session watch (KRTX-1742).
 export * from './use-notifications';
 export * from './use-session-list-state';
-export * from './session-cache-write';
+export {
+  applyToCachedSessionShape,
+  findCachedProjectSession,
+  findCachedWorkspaceSession,
+  readCachedWorkspaceSessions,
+  refileCachedProjectSession,
+  refileCachedWorkspaceSession,
+  removeCachedProjectSession,
+  removeCachedWorkspaceSession,
+  updateCachedProjectSessions,
+  updateCachedWorkspaceSessions,
+  upsertCachedProjectSession,
+  upsertCachedWorkspaceSession,
+  upsertIntoCachedSessionShape,
+  type ProjectSessionsUpdater,
+  type WorkspaceSessionsUpdater,
+} from './session-cache-write';
 export * from './use-cached-workspace-sessions';
 export * from './invalidate-project';
 export * from './use-feature-flag';
