@@ -13,7 +13,7 @@ import { useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
-import { Field, FieldLabel } from '../../primitives/field';
+import { Field, FieldDescription, FieldLabel } from '../../primitives/field';
 import Loading from '../../primitives/loading';
 import {
   Modal,
@@ -103,6 +103,7 @@ export function WorkspaceRoleDialog({
                 ))}
               </SelectContent>
             </Select>
+            <FieldDescription data-testid="workspace-role-agents">{tRoles(`${role}.agents`)}</FieldDescription>
           </Field>
         </ModalBody>
         <ModalFooter>

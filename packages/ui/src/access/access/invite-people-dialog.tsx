@@ -171,6 +171,9 @@ export function InvitePeopleDialog({
               onUnknownEmails={setInvalid}
               controls={roleSelect}
             />
+            <p className="text-muted-foreground -mt-3 text-xs" data-testid="invite-role-agents">
+              {tRoles(`${role}.agents`)}
+            </p>
             {invalid.length > 0 ? (
               <p role="alert" className="text-destructive -mt-3 text-xs">
                 {t('invalidEmail')}

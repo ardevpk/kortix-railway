@@ -29160,19 +29160,23 @@
       "count": "{count, plural, one {# ruolo} other {# ruoli}}",
       "owner": {
         "label": "Proprietario",
-        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace."
+        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace.",
+        "agents": "Può creare e modificare agenti."
       },
       "admin": {
         "label": "Amministratore",
-        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà."
+        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà.",
+        "agents": "Può creare e modificare agenti."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger."
+        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger.",
+        "agents": "Può creare e modificare agenti."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi."
+        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi.",
+        "agents": "Non può creare agenti. Scegli Manager per consentirlo."
       }
     },
     "invite": {

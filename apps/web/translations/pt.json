@@ -29160,19 +29160,23 @@
       "count": "{count, plural, one {# função} other {# funções}}",
       "owner": {
         "label": "Proprietário",
-        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho."
+        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho.",
+        "agents": "Pode criar e alterar agentes."
       },
       "admin": {
         "label": "Administrador",
-        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade."
+        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade.",
+        "agents": "Pode criar e alterar agentes."
       },
       "manager": {
         "label": "Gerente",
-        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho."
+        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho.",
+        "agents": "Pode criar e alterar agentes."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Trabalha em sessões com os agentes concedidos a ele."
+        "blurb": "Trabalha em sessões com os agentes concedidos a ele.",
+        "agents": "Não pode criar agentes. Escolha Gerente para permitir."
       }
     },
     "invite": {

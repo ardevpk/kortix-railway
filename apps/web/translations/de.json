@@ -29160,19 +29160,23 @@
       "count": "{count, plural, one {# Rolle} other {# Rollen}}",
       "owner": {
         "label": "Inhaber",
-        "blurb": "Volle Kontrolle: Abrechnung, Personen und das Löschen des Workspace."
+        "blurb": "Volle Kontrolle: Abrechnung, Personen und das Löschen des Workspace.",
+        "agents": "Kann Agenten erstellen und ändern."
       },
       "admin": {
         "label": "Admin",
-        "blurb": "Abrechnung und Personen. Alles außer dem Löschen des Workspace oder der Übertragung der Inhaberschaft."
+        "blurb": "Abrechnung und Personen. Alles außer dem Löschen des Workspace oder der Übertragung der Inhaberschaft.",
+        "agents": "Kann Agenten erstellen und ändern."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger."
+        "blurb": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger.",
+        "agents": "Kann Agenten erstellen und ändern."
       },
       "member": {
         "label": "Mitglied",
-        "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind."
+        "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind.",
+        "agents": "Kann keine Agenten erstellen. Wähle Manager, um es zu erlauben."
       }
     },
     "invite": {

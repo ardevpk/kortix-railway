@@ -12226,19 +12226,23 @@ const catalog = {
       "count": "{count, plural, one {# role} other {# roles}}",
       "owner": {
         "label": "Owner",
-        "blurb": "Full control: billing, people, and deleting the workspace."
+        "blurb": "Full control: billing, people, and deleting the workspace.",
+        "agents": "Can create and change agents."
       },
       "admin": {
         "label": "Admin",
-        "blurb": "Billing and people. Can't delete the workspace."
+        "blurb": "Billing and people. Can't delete the workspace.",
+        "agents": "Can create and change agents."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Agents, skills, connectors, secrets and triggers."
+        "blurb": "Agents, skills, connectors, secrets and triggers.",
+        "agents": "Can create and change agents."
       },
       "member": {
         "label": "Member",
-        "blurb": "Works in sessions with the agents they are granted."
+        "blurb": "Works in sessions with the agents they are granted.",
+        "agents": "Can't create agents. Choose Manager to allow it."
       }
     },
     "invite": {
