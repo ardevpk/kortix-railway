@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { SessionAsk } from '@kortix/sdk';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const win = new Window();
 Object.assign(globalThis, {
@@ -32,6 +31,10 @@ globalThis.ResizeObserver = class {
   disconnect() {}
   unobserve() {}
 } as typeof ResizeObserver;
+const { qk } = await import('@kortix/sdk/react');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { renderToStaticMarkup } = await import('react-dom/server');
+const { GrantRequestsSection } = await import('../../access/grant-requests/grant-requests-section');
 const { ReviewCenter } = await import('./review-center');
 const { MOCK_ITEMS } = await import('./mock-data');
 const ask: SessionAsk = {
@@ -246,4 +249,39 @@ test('in the swipe view, a link to an ask that is gone opens the questions stack
     act(() => root.unmount());
     host.remove();
   }
+});
+
+function renderRequests(viewerId: string) {
+  const client = new QueryClient();
+  client.setQueryData(qk.project.grantRequests('workspace'), {
+    requests: [{
+      request_id: 'request',
+      requester_type: 'user',
+      requester_user_id: 'alice',
+      resource_type: 'app',
+      resource_id: 'sales',
+      status: 'open',
+      asked_at: new Date().toISOString(),
+      session_id: null,
+    }],
+  });
+  return renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <IntlTestProvider>
+        <TestUiHost viewerId={viewerId}>
+          <GrantRequestsSection workspaceId="workspace" sessionlessOnly />
+        </TestUiHost>
+      </IntlTestProvider>
+    </QueryClientProvider>,
+  );
+}
+
+test('Review shows the requester a waiting status and a different reviewer the decision controls', () => {
+  const own = renderRequests('alice');
+  expect(own).toContain('You · App sales');
+  expect(own).toContain('Waiting for a decision');
+  expect(own).not.toContain('<button');
+  const other = renderRequests('bob');
+  expect(other).toContain('Approve');
+  expect(other).toContain('Deny');
 });
