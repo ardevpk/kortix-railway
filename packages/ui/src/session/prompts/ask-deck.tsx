@@ -28,6 +28,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
+import { useReviewSessionSummary } from '../../internal/hooks/use-review-session-summary';
+import { reviewItemLink, uiRoutes } from '../../lib/routes';
+import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
@@ -105,6 +108,12 @@ export function AskDeck({
     [data, skipped, hidden],
   );
   const current = deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null;
+  // The count names everything that waits in Review, not only these cards:
+  // the review items (connector approvals, change requests) that need the
+  // viewer sit in the inbox list beside the deck.
+  const reviewNeedsYou = useReviewSessionSummary(projectId).totalNeedsYou;
+  // A host that serves no Review page offers no link.
+  const reviewPath = uiRoutes().review?.(projectId) ?? null;
   useEffect(() => {
     onCurrentAskChange?.(paused ? null : current?.id ?? null);
   }, [current?.id, paused, onCurrentAskChange]);
@@ -216,7 +225,7 @@ export function AskDeck({
   return (
     <section aria-label={t('label')} className="flex w-full flex-col gap-3">
       <div className="text-muted-foreground flex items-center justify-between text-xs">
-        <span>{t('remaining', { count: deck.length })}</span>
+        <span>{t('remaining', { count: deck.length + reviewNeedsYou })}</span>
         {current.kind === 'question' ? null : (
           <span className="hidden items-center gap-2 sm:flex">
             <Kbd>←</Kbd> {t('no')} <Kbd>→</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}
@@ -235,6 +244,7 @@ export function AskDeck({
           skip(current);
         }}
         onOpenSession={onOpenSession}
+        link={reviewPath ? reviewItemLink(reviewPath, current.id) : null}
       />
     </section>
   );
@@ -252,11 +262,14 @@ function AskCard({
   onDecide,
   onSkip,
   onOpenSession,
+  link,
 }: {
   ask: SessionAsk;
   onDecide: (verdict: Verdict, answers?: string[][]) => void;
   onSkip: () => void;
   onOpenSession?: (sessionId: string) => void;
+  /** The ask's Review link, to pass to whoever decides it; null when the host has no Review page. */
+  link: string | null;
 }) {
   const t = useTranslations('hardcodedUi.askDeck');
   const tCommon = useTranslations('common');
@@ -402,7 +415,8 @@ function AskCard({
         <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
         {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
         {/* A question's own Skip lets the agent decide: this one only moves the card back. */}
-        <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
+        {link ? <CopyButton code={link} label={t('copyLink')} size="sm" hintSide="top" className="text-muted-foreground ml-auto" /> : null}
+        <Button variant="ghost" className={cn('text-muted-foreground', !link && 'ml-auto')} onClick={onSkip}>
           {question ? tCommon('next') : t('skip')}
           <Kbd className="ml-1">S</Kbd>
         </Button>

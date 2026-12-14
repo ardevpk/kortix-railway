@@ -14,6 +14,7 @@ import { useTranslations } from '../../i18n';
  */
 
 import { Badge } from '../../primitives/badge';
+import { CopyButton } from '../../markdown/copy-button';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { CountBadge } from '../../primitives/count-badge';
@@ -98,6 +99,7 @@ import {
   isQuickDecidableApproval,
   resolveBulkOutcome,
 } from './review-actions';
+import { reviewItemLink } from '../../lib/routes';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -194,6 +196,26 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
 
 /** Flat rows, no chrome: the row itself lifts on hover, focus and selection. */
 const LIST_CLASS = 'space-y-px';
+
+/**
+ * Review items (newest first, as the inbox reads them) and open asks in one
+ * newest-first list: each ask sits above the first item older than it. An
+ * item keeps its index in the item list (keyboard navigation).
+ */
+function newestFirst(
+  items: readonly ReviewItem[],
+  asks: readonly SessionAsk[],
+): Array<{ ask: SessionAsk } | { item: ReviewItem; idx: number }> {
+  const at = (iso: string) => Date.parse(iso);
+  const queue = [...asks].sort((a, b) => at(b.asked_at) - at(a.asked_at));
+  let next = 0;
+  const out: Array<{ ask: SessionAsk } | { item: ReviewItem; idx: number }> = [];
+  items.forEach((item, idx) => {
+    for (; next < queue.length && at(queue[next].asked_at) > at(item.createdAt); next++) out.push({ ask: queue[next] });
+    out.push({ item, idx });
+  });
+  return [...out, ...queue.slice(next).map((ask) => ({ ask }))];
+}
 
 function Dot() {
   return (
@@ -706,7 +728,6 @@ export function ReviewCenter({
   verdictAllowed = EVERY_VERDICT,
   needsYouDeck,
   sessionAsks = [],
-  onSelectAsk,
   selectedAskId,
   defaultView = 'list',
   deckEnabled = false,
@@ -727,7 +748,8 @@ export function ReviewCenter({
   needsYouDeck?: (opts: { paused: boolean }) => ReactNode;
   /** Open session asks appear beside review items in the Needs you list. */
   sessionAsks?: readonly SessionAsk[];
-  onSelectAsk?: (id: string) => void;
+  /** The ask the deck shows: its row is highlighted. Opening an ask row puts
+   *  its id in the URL (`?id=question:…`), its shareable Review link. */
   selectedAskId?: string | null;
   /** When provided, the inbox renders real data instead of the mock fixtures. */
   initialItems?: ReviewItem[];
@@ -804,6 +826,7 @@ export function ReviewCenter({
   const deferredQuery = useDeferredValue(query);
   const [searchOpen, setSearchOpen] = useState(false);
   const tPane = useTranslations('hardcodedUi.reviewPane');
+  const tApprovalWaiting = useTranslations('hardcodedUi.approvalWaiting');
   // Two panes from `@3xl` (48rem) of the inbox's own width. CSS lays the panes
   // out; this flag only decides where the asks deck mounts, once.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -887,12 +910,13 @@ export function ReviewCenter({
     () => filterItems(items, segment, kindFilter, deferredQuery, sessionFilter),
     [items, segment, kindFilter, deferredQuery, sessionFilter],
   );
-  // Reviews first; questions when no review waits, until the viewer picks.
-  // With no questions there is no switch: the deck is the reviews.
+  // Reviews first; questions when no review waits or the link names an ask,
+  // until the viewer picks. With no questions there is no switch: the deck is
+  // the reviews.
   const deckTab =
     sessionAsks.length === 0
       ? 'reviews'
-      : (deckTabChoice ?? (visible.length === 0 ? 'questions' : 'reviews'));
+      : (deckTabChoice ?? (visible.length === 0 || sessionAsks.some((ask) => ask.id === idParam) ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
   const loadNext = loadMore && !loadMore.isLoading && !loadMore.isError ? loadMore.onLoadMore : null;
   useEffect(() => {
@@ -1632,6 +1656,31 @@ export function ReviewCenter({
       )
     : [];
   const visibleAsks = matchingAsksFor(sessionFilter);
+  // The wide flat list holds the asks among the review items, newest first,
+  // so a long question queue never buries an approval. Select mode (a listbox
+  // of selectable items) and the grouped view keep the asks above the list.
+  const asksInline = wide && !cards && !selectMode && !grouped && visible.length > 0 && visibleAsks.length > 0;
+  const askRow = (ask: SessionAsk) => (
+    <Button
+      key={ask.id}
+      data-testid="review-ask-row"
+      variant="ghost"
+      aria-pressed={!selected && selectedAskId === ask.id}
+      className={cn(
+        'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
+        !selected && selectedAskId === ask.id && 'bg-active',
+      )}
+      onClick={() => setSelectedId(ask.id)}
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        <Chats className="text-muted-foreground size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 text-sm font-medium">{ask.title}</span>
+        {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
+      </span>
+    </Button>
+  );
 
   const listBody =
     isError && items.length === 0 ? (
@@ -1715,7 +1764,11 @@ export function ReviewCenter({
       </div>
     ) : (
       <ul {...listProps} {...listboxProps} className={LIST_CLASS}>
-        {visible.map((item, idx) => renderRow(item, idx, false))}
+        {asksInline
+          ? newestFirst(visible, visibleAsks).map((row) =>
+              'ask' in row ? <li key={row.ask.id}>{askRow(row.ask)}</li> : renderRow(row.item, row.idx, false),
+            )
+          : visible.map((item, idx) => renderRow(item, idx, false))}
       </ul>
     );
 
@@ -1767,7 +1820,8 @@ export function ReviewCenter({
   const detail = selected ? (
     approval ? (
       <div className="flex min-h-full flex-col">
-        <div className="flex h-11 shrink-0 items-center px-4 @3xl/inbox:justify-end">
+        <div className="flex h-11 shrink-0 items-center justify-between px-4 @3xl/inbox:justify-end @3xl/inbox:gap-1">
+          <CopyButton code={reviewItemLink(pathname, selected.id)} label={tApprovalWaiting('copyLink')} size="sm" />
           <ClosePaneButton onClick={back} />
         </div>
         <div className="flex flex-1 items-start justify-center px-6 py-8">
@@ -2093,30 +2147,7 @@ export function ReviewCenter({
           {cards && deckTab === 'reviews' && visible.length > 0 && loadMore?.isError ? (
             <div className="flex shrink-0 justify-center pb-2">{loadMoreButton}</div>
           ) : null}
-          {wide && !cards ? visibleAsks.map((ask) => (
-            <Button
-              key={ask.id}
-              data-testid="review-ask-row"
-              variant="ghost"
-              aria-pressed={!selected && selectedAskId === ask.id}
-              className={cn(
-                'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
-                !selected && selectedAskId === ask.id && 'bg-active',
-              )}
-              onClick={() => {
-                setSelectedId(null);
-                onSelectAsk?.(ask.id);
-              }}
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center">
-                <Chats className="text-muted-foreground size-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-sm font-medium">{ask.title}</span>
-                {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
-              </span>
-            </Button>
-          )) : null}
+          {wide && !cards && !asksInline ? visibleAsks.map(askRow) : null}
           {cards ? null : listBody}
           {visible.length > 0 && loadMore && !cards ? <div className="pt-2">{loadMoreButton}</div> : null}
         </div>

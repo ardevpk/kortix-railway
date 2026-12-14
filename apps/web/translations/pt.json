@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "O que espera por você",
       "remaining": "{count, plural, one {# espera por você} other {# esperam por você}}",
+      "copyLink": "Copiar link",
       "yes": "Sim",
       "no": "Não",
       "skip": "Pular",

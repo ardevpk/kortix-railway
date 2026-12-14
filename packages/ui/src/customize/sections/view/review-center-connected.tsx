@@ -35,7 +35,7 @@ import {
 } from '@kortix/sdk';
 import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
+import { useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   invalidateReviewInbox,
@@ -90,7 +90,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // sit beside rows that do wait, so the pane shows "Select an item" instead.
   // Same query as the deck's own: a cache hit, not a second request.
   const asks = useSessionAsks(projectId, { enabled: Boolean(projectId) });
-  const [selectedAskId, setSelectedAskId] = useState<string | null>(null);
   const [currentAskId, setCurrentAskId] = useState<string | null>(null);
   const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
   const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
@@ -116,10 +115,21 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const rows = useMemo(() => reviewItemsOf(data), [data]);
   // A link names one item (`?id=cr:…` from a session's change list). It may be
   // in another segment or past the loaded pages: read it by id.
-  const idParam = useUiSearchParams()?.get('id') ?? null;
+  const search = useUiSearchParams();
+  const pathname = useUiPathname();
+  const idParam = search?.get('id') ?? null;
+  // An ask's Review link (`?id=question:…`) opens its card in the deck. An
+  // ask is not a review item: it has no by-id read.
+  const askParam = idParam && [...DECK_KINDS].some((kind) => idParam.startsWith(`${kind}:`)) ? idParam : null;
   const linkedMissing = Boolean(
-    idParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
+    idParam && !askParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
   );
+  // Answered or skipped: the link no longer names the card on show.
+  const clearAskLink = () => {
+    const params = new URLSearchParams(search?.toString() ?? '');
+    params.delete('id');
+    router.replace(params.size > 0 ? `${pathname}?${params}` : pathname, { scroll: false });
+  };
   // An opened connector approval is read by id too, even when it is on the
   // page: that read loads its content once (a legacy row's draft or pull
   // request). The list item shows until it answers, then its detail swaps in.
@@ -373,7 +383,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     <ReviewCenter
       sessionAsks={deckAsks}
       selectedAskId={currentAskId}
-      onSelectAsk={setSelectedAskId}
       needsYouDeck={
         projectId && deckShows
           ? ({ paused }) => (
@@ -388,8 +397,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   paused={paused}
                   onCurrentAskChange={setCurrentAskId}
                   onHiddenAskIdsChange={setHiddenAskIds}
-                  selectedAskId={selectedAskId}
-                  onClearSelection={() => setSelectedAskId(null)}
+                  selectedAskId={askParam}
+                  onClearSelection={askParam ? clearAskLink : undefined}
                 />
               </Suspense>
             )

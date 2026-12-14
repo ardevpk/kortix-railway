@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "Was auf dich wartet",
       "remaining": "{count, plural, one {# wartet auf dich} other {# warten auf dich}}",
+      "copyLink": "Link kopieren",
       "yes": "Ja",
       "no": "Nein",
       "skip": "Überspringen",

@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",

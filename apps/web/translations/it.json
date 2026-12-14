@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "Cosa ti aspetta",
       "remaining": "{count, plural, one {# ti aspetta} other {# ti aspettano}}",
+      "copyLink": "Copia link",
       "yes": "Sì",
       "no": "No",
       "skip": "Salta",

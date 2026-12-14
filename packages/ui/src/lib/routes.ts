@@ -157,6 +157,16 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
   };
 }
 
+/**
+ * The shareable link to one Review item or open ask: the Review page with the
+ * item's id (`?id=call:…`, `?id=question:…`). It points at the item and
+ * grants nothing: the reader still signs in, and the API decides what they
+ * may see and decide. `reviewPath` is the host's Review page path.
+ */
+export function reviewItemLink(reviewPath: string, id: string): string {
+  return `${window.location.origin}${reviewPath}?${new URLSearchParams({ id })}`;
+}
+
 export function uiRoutes(): UiRoutes {
   return routes;
 }

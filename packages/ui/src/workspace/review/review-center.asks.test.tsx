@@ -32,6 +32,7 @@ globalThis.ResizeObserver = class {
   unobserve() {}
 } as typeof ResizeObserver;
 const { ReviewCenter } = await import('./review-center');
+const { MOCK_ITEMS } = await import('./mock-data');
 const ask: SessionAsk = {
   id: 'question:synthetic',
   kind: 'question',
@@ -44,22 +45,20 @@ const ask: SessionAsk = {
   expires_at: null,
 };
 
-test('an open question appears in Needs you when there are no review items', async () => {
+test('an open question appears in Needs you, and opening it puts its link in the URL', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  let selected = '';
+  const opened: string[] = [];
+  const router = { push: (href: string) => void opened.push(href), replace() {}, prefetch() {}, back() {} };
   try {
     await act(async () =>
       root.render(
         <IntlTestProvider>
-          <TestUiHost>
+          <TestUiHost router={router}>
             <ReviewCenter
               initialItems={[]}
               sessionAsks={[ask]}
-              onSelectAsk={(id) => {
-                selected = id;
-              }}
               needsYouDeck={() => <div>1 waits on you</div>}
             />
           </TestUiHost>
@@ -71,7 +70,8 @@ test('an open question appears in Needs you when there are no review items', asy
     expect(rows[0]?.textContent).toContain(ask.title);
     expect(host.textContent?.includes('Nothing here')).toBe(false);
     await act(async () => (rows[0] as HTMLButtonElement).click());
-    expect(selected).toBe(ask.id);
+    // The ask's Review link: the URL names it, so it can be copied and shared.
+    expect(opened).toEqual([`/?${new URLSearchParams({ id: ask.id })}`]);
   } finally {
     act(() => root.unmount());
     host.remove();
@@ -109,6 +109,47 @@ test('open asks do not hide pagination for review items', async () => {
     expect(!!loadMore).toBe(true);
     await act(async () => loadMore?.click());
     expect(loaded).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+test('Needs you lists questions and review items in one list, newest first', async () => {
+  // An approval newer than most of the open questions: the questions must not
+  // all render above it, or a long question queue buries the approval.
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  // Minutes relative to the approval: one question is newer, two are older.
+  const questions: SessionAsk[] = [
+    ['newer', 30],
+    ['older', -30],
+    ['oldest', -90],
+  ].map(([label, minutes]) => ({
+    ...ask,
+    id: `question:synthetic-${label}`,
+    request_id: `synthetic-request-${label}`,
+    title: `Question ${label}`,
+    asked_at: new Date(Date.parse(approval.createdAt) + Number(minutes) * 60_000).toISOString(),
+  }));
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <IntlTestProvider>
+          <TestUiHost>
+            <ReviewCenter initialItems={[approval]} // The deck's order: oldest first.
+              sessionAsks={[...questions].reverse()}
+              needsYouDeck={() => null} />
+          </TestUiHost>
+        </IntlTestProvider>,
+      ),
+    );
+    const order = Array.from(host.querySelectorAll('[data-testid="review-ask-row"], li[data-idx]')).map((row) =>
+      row.getAttribute('data-testid') === 'review-ask-row' ? row.textContent?.match(/Question (newer|older|oldest)/)?.[0] : 'approval',
+    );
+    expect(order).toEqual(['Question newer', 'approval', 'Question older', 'Question oldest']);
   } finally {
     act(() => root.unmount());
     host.remove();

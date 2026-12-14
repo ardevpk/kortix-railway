@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "Ce qui vous attend",
       "remaining": "{count, plural, one {# vous attend} other {# vous attendent}}",
+      "copyLink": "Copier le lien",
       "yes": "Oui",
       "no": "Non",
       "skip": "Passer",

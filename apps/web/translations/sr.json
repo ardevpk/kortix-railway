@@ -21965,6 +21965,7 @@
     "askDeck": {
       "label": "Šta čeka na tebe",
       "remaining": "{count, plural, one {# čeka na tebe} few {# čekaju na tebe} other {# čeka na tebe}}",
+      "copyLink": "Kopiraj link",
       "yes": "Da",
       "no": "Ne",
       "skip": "Preskoči",
