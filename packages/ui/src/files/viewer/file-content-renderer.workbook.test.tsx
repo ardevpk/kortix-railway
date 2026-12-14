@@ -1,5 +1,9 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { afterAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import { configureKortix } from '@kortix/sdk';
+import { binaryBlobKeys } from '@kortix/sdk/react';
+import { setSessionDriveFilesScope } from '../../internal/files/session-drive-files';
+import { volumeFileSource } from '../runtime/file-source';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
@@ -298,6 +302,92 @@ describe('spreadsheet editing in the file viewer', () => {
     await act(async () => xlsx.at(-1)?.onUnsavedChange?.(false));
     expect(gridMounts).toBe(2);
     await act(async () => view?.unmount());
+  });
+
+  test('a saved volume workbook reopens with its saved bytes and can be saved again', async () => {
+    const path = '/workspace/out/budget.xlsx';
+    const aliasKey = binaryBlobKeys.file('workspace-volume:p1/s1', 'out/budget.xlsx');
+    const siblingKey = binaryBlobKeys.file('workspace-volume:p1/s1', '/workspace/out/other.xlsx');
+    const otherSessionKey = binaryBlobKeys.file('workspace-volume:p1/s2', path);
+    const bytes = (value: number) => new Uint8Array([80, 75, 3, 4, value]);
+    let persisted = bytes(1);
+    let version = 1;
+    let finishWrite = () => {};
+    let startWrite = () => {};
+    const writing = new Promise<void>((resolve) => { startWrite = resolve; });
+    const paused = new Promise<void>((resolve) => { finishWrite = resolve; });
+    const saves: Array<string | null> = [];
+    configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test' });
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      const volume = '/v1/workspaces/p1/sessions/s1/workspace-volume';
+      if (url.pathname === volume) return Response.json({ mount: '/workspace', box: 'stopped', writable: true });
+      if (url.pathname !== `${volume}/files/content`) throw new Error(`Unexpected request: ${url.pathname}`);
+      if (request.method === 'GET') return new Response(persisted, { headers: { etag: `"v${version}"` } });
+      const condition = request.headers.get('if-match');
+      saves.push(condition);
+      if (condition !== `"v${version}"`) return Response.json({ code: 'file_changed' }, { status: 409 });
+      startWrite();
+      await paused;
+      persisted = new Uint8Array(await request.arrayBuffer());
+      return Response.json({ path, size: persisted.length, version: `v${++version}` });
+    }, { preconnect: globalThis.fetch.preconnect }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(siblingKey, new Blob([bytes(8)]));
+    queryClient.setQueryData(otherSessionKey, new Blob([bytes(9)]));
+    function AliasReader() {
+      volumeFileSource.useBinaryBlob('out/budget.xlsx');
+      return null;
+    }
+    const undoScope = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+    const tree = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <FileSourceProvider value={volumeFileSource}>
+          {open && <><FileContentRenderer filePath={path} showHeader={false} editWorkbook /><AliasReader /></>}
+        </FileSourceProvider>
+      </QueryClientProvider>
+    );
+    const displayed = async () => {
+      const buffer = await xlsx.at(-1)?.blob?.arrayBuffer();
+      return buffer && new Uint8Array(buffer);
+    };
+    let view: ReactTestRenderer | null = null;
+    xlsx.length = 0;
+    try {
+      await act(async () => { view = create(tree(true)); });
+      for (let i = 0; i < 10 && !xlsx.at(-1)?.blob; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+      expect(await displayed()).toEqual(bytes(1));
+      const save = xlsx.at(-1)?.onSave;
+      if (!save) throw new Error('Volume workbook not editable');
+      const saving = save(bytes(2));
+      // Closing while the save is in flight leaves an inactive query in the cache.
+      await act(async () => { await writing; view?.update(tree(false)); });
+      await act(async () => { finishWrite(); await saving; });
+      const alias = queryClient.getQueryData<Blob>(aliasKey);
+      expect(await alias?.arrayBuffer()).toEqual(bytes(2).buffer);
+      const reopen = async () => {
+        await act(async () => view?.update(tree(false)));
+        xlsx.length = 0;
+        await act(async () => view?.update(tree(true)));
+        expect(await displayed()).toEqual(bytes(2));
+      };
+      await reopen();
+      // Identical bytes can have a new ETag too. A new draft must use it.
+      await act(async () => { await xlsx.at(-1)?.onSave?.(bytes(2)); });
+      await reopen();
+      await act(async () => { await xlsx.at(-1)?.onSave?.(bytes(3)); });
+      expect(persisted).toEqual(bytes(3));
+      expect(saves).toEqual(['"v1"', '"v2"', '"v3"']);
+      expect(queryClient.getQueryState(siblingKey)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryState(otherSessionKey)?.isInvalidated).toBe(false);
+    } finally {
+      finishWrite();
+      await act(async () => view?.unmount());
+      undoScope();
+      queryClient.clear();
+      fetch.mockRestore();
+    }
   });
 
   test('a dirty grid saves on the version of the bytes it was opened from, even after a newer read arrived', async () => {

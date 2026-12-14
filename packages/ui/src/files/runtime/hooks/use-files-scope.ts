@@ -3,6 +3,10 @@
 import { useRuntimeStore } from '@kortix/sdk/react';
 import { useSessionFilesScopeId } from '../../../internal/files/session-drive-files';
 
+export function filesScopeKey(serverUrl: string, session: string): string {
+  return serverUrl || (session ? `workspace-volume:${session}` : '');
+}
+
 /**
  * The scope the workspace file queries are cached under (the `serverUrl` slot
  * of `fileContentKeys`, `binaryBlobKeys`, `fileListKeys`): the bound runtime,
@@ -13,5 +17,5 @@ import { useSessionFilesScopeId } from '../../../internal/files/session-drive-fi
 export function useFilesScope(): string {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
   const session = useSessionFilesScopeId();
-  return serverUrl || (session ? `workspace-volume:${session}` : '');
+  return filesScopeKey(serverUrl, session);
 }

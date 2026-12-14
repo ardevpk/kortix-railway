@@ -1,12 +1,18 @@
 'use client';
 
+import { toDaemonPath } from '@kortix/sdk';
+import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
+import type { QueryFilters } from '@tanstack/react-query';
 import type { FileSource } from '../viewer';
+import { clearMissingFileReadsUnder } from '../../internal/files/file-read-retry';
 import { downloadFile, saveFile, uploadFile } from '../../internal/files/runtime-files';
+import { sessionFilesScope } from '../../internal/files/session-drive-files';
 import { volumeBlobVersion } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from './hooks';
 import { useBinaryBlob } from './hooks/use-binary-blob';
 import { useMediaStream } from './hooks/use-media-stream';
 import { useFileRefresh } from './hooks/use-file-refresh';
+import { filesScopeKey } from './hooks/use-files-scope';
 import { useViewerImage } from './hooks/use-shared-image';
 // Do not import this component through the project-files barrel. The barrel
 // reaches useGitStatus through useChangeRequests and re-enters packages/ui/src/files/runtime.
@@ -41,6 +47,30 @@ export const volumeFileSource: FileSource = {
   id: 'sandbox-workspace-volume',
   bytesOnly: true,
   editablePreview: true,
-  save: (filePath, file, revision) => saveFile(filePath, file, revision),
+  save: async (filePath, file, revision) => {
+    const scope = sessionFilesScope();
+    const serverUrl = useRuntimeStore.getState().getActiveServerUrl();
+    const saved = await saveFile(filePath, file, revision);
+    if (!scope) return saved;
+
+    const { queryClient, projectId, sessionId } = scope;
+    const key = filesScopeKey(serverUrl, `${projectId}/${sessionId}`);
+    const writtenPath = toDaemonPath(saved.path);
+    const filters: QueryFilters = {
+      queryKey: binaryBlobKeys.all,
+      // A file card and the explorer can use relative and absolute paths for the same file.
+      predicate: ({ queryKey: [, , cachedScope, path] }) =>
+        cachedScope === key && typeof path === 'string' && toDaemonPath(path) === writtenPath,
+    };
+    clearMissingFileReadsUnder(key, saved.path);
+    // A read already in flight can still be from before the write. Cancel it
+    // and refresh even cached previews closed while the save was in flight.
+    await queryClient.cancelQueries(filters);
+    // A read uses the open session. If the person navigated away, only mark
+    // the saved session's cache stale; do not refetch it through the new session.
+    const sameScope = sessionFilesScope() === scope && useRuntimeStore.getState().getActiveServerUrl() === serverUrl;
+    await queryClient.invalidateQueries({ ...filters, refetchType: sameScope ? 'all' : 'none' });
+    return saved;
+  },
   versionOf: volumeBlobVersion,
 };

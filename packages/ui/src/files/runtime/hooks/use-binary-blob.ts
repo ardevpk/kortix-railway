@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { readRuntimeFileWithRetry } from '../../../internal/files/runtime-file-read';
 import { readFileAsBlob } from '../../../internal/files/runtime-files';
+import { volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
 import { keepBlobIfUnchanged } from './blob-identity';
 import {
   clearMissingFileRead,
@@ -114,7 +115,11 @@ export function useBinaryBlob(
       clearMissingFileRead(serverUrl, filePath!);
       // The turn end refetches every open file; same bytes keep the same Blob,
       // so the viewer does not reload a file the agent never touched.
-      return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), blob);
+      const cached = queryClient.getQueryData<Blob>(queryKey);
+      // A new ETag must stay on the new Blob, even if the bytes match. An old
+      // draft may still own the cached Blob and must keep its old condition.
+      if (cached && volumeBlobVersion(cached) !== volumeBlobVersion(blob)) return blob;
+      return keepBlobIfUnchanged(cached, blob);
     },
     enabled: !!filePath,
     staleTime: stored ? Number.POSITIVE_INFINITY : 30_000,
