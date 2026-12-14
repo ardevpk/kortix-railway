@@ -8,19 +8,24 @@ import {
   CheckIcon as Check,
   EnvelopeIcon as Mail,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { cn } from '@kortix/ui';
-import { KortixLogo } from '@kortix/ui/kortix-logo';
 import { Close } from '@kortix/ui/icons';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
+import { KortixLogo } from '@kortix/ui/kortix-logo';
 
 import { isWorkEmail } from '@/lib/personal-email';
 import { track } from '@/lib/track';
 
+import {
+  Alert as BannerAlert,
+  AlertDescription as BannerAlertDescription,
+  AlertMedia as BannerAlertMedia,
+  AlertTitle as BannerAlertTitle,
+} from '@kortix/ui/alert';
 import { Button } from '@kortix/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@kortix/ui/field';
-import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { Input, inputInvalidClasses } from '@kortix/ui/input';
 import Loading from '@kortix/ui/loading';
 import {
@@ -32,13 +37,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@kortix/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
 import { Textarea } from '@kortix/ui/textarea';
 import { errorToast } from '@kortix/ui/toast';
 import Link from 'next/link';
@@ -49,6 +48,7 @@ import {
   type CalBooking,
   type CalEventApi,
 } from './demo-booking';
+import { useWorkingSessionCopy } from './working-session-copy';
 
 const CAL_FIELD_COMPANY_SIZE = 'Company_size';
 const CAL_FIELD_COMPANY_NAME = 'Company_name';
@@ -75,12 +75,13 @@ const sizeQualifies = (s: CompanySize, email: string) =>
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The fields the form checks, in the order they appear (the first error takes focus). */
-type FieldKey = 'name' | 'company' | 'email' | 'size';
+type FieldKey = 'name' | 'company' | 'email' | 'size' | 'goal';
 const FIELD_ID: Record<FieldKey, string> = {
   name: 'dq-name',
   company: 'dq-company',
   email: 'dq-email',
   size: 'dq-size',
+  goal: 'dq-goal',
 };
 type FieldErrors = Partial<Record<FieldKey, string>>;
 
@@ -105,6 +106,8 @@ interface DemoQualifierModalProps {
   description?: string;
   defaultName?: string;
   defaultEmail?: string;
+  /** Public working sessions always offer booking after saved intake. */
+  workingSession?: boolean;
   onBookingSuccessful?: () => void;
 }
 
@@ -113,7 +116,7 @@ interface DemoQualifierModalProps {
  * as one flow: the Kortix tile, the meeting name, the close button, and, while
  * the person is still booking, the two steps (Your details, Pick a time).
  */
-function DemoHeader({ step }: { step?: 0 | 1 }) {
+function DemoHeader({ step, meetingTitle }: { step?: 0 | 1; meetingTitle?: string }) {
   const t = useTranslations('demoBooking');
   const steps = [t('stepDetails'), t('stepTime')];
   return (
@@ -123,7 +126,7 @@ function DemoHeader({ step }: { step?: 0 | 1 }) {
           <KortixLogo variant="icon" size={14} />
         </span>
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
-          {t('meetingTitle')}
+          {meetingTitle ?? t('meetingTitle')}
         </span>
         <ModalClose asChild>
           <Button variant="ghost" size="icon" className="-mr-2 shrink-0">
@@ -187,14 +190,19 @@ export function DemoQualifierModal({
   description,
   defaultName = '',
   defaultEmail = '',
+  workingSession = false,
   onBookingSuccessful,
 }: DemoQualifierModalProps) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const t = useTranslations('demoBooking');
   const locale = useLocale();
+  const tWorking = useWorkingSessionCopy();
+  const meetingTitle = workingSession ? tWorking('cta') : t('meetingTitle');
   const [step, setStep] = useState<'form' | 'cal' | 'booked' | 'received'>('form');
   const [booking, setBooking] = useState<CalBooking | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const pendingRequest = useRef(false);
+  const [submitError, setSubmitError] = useState(false);
   const [name, setName] = useState(defaultName);
   const [email, setEmail] = useState(defaultEmail);
   const [company, setCompany] = useState('');
@@ -202,16 +210,27 @@ export function DemoQualifierModal({
   const [goal, setGoal] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const companySizes = useMemo(() => companySizesForEmail(email), [email]);
+  const companySizes = useMemo(
+    () =>
+      workingSession
+        ? [SMALL_COMPANY_SIZE, ...QUALIFYING_COMPANY_SIZES]
+        : companySizesForEmail(email),
+    [email, workingSession],
+  );
   const slot = useMemo(() => booking && formatBookedSlot(booking, locale), [booking, locale]);
 
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
-      setStep('form');
-      setBooking(null);
+      // A working-session visitor may close the calendar and return without
+      // writing the same lead again. A new email remounts this flow.
+      if (!workingSession) {
+        setStep('form');
+        setBooking(null);
+      }
       setErrors({});
+      setSubmitError(false);
     }
   }
 
@@ -227,30 +246,33 @@ export function DemoQualifierModal({
   }
 
   useEffect(() => {
-    // Only touch the Cal.com embed API once the modal is actually open. This
-    // keeps the modal cheap to mount app-wide (it lives in the root layout so
-    // every enterprise CTA can open it) — the embed script loads lazily on
-    // open, not on every page paint.
-    if (!open) return;
+    // Don't load Cal.com or send booking contact details until intake is saved.
+    if (!open || step !== 'cal') return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    void getCalApi({ namespace: calNamespace }).then((cal) => {
-      if (cancelled) return;
-      cal('ui', { hideEventTypeDetails: false, layout: 'month_view' });
-      // A booking swaps the embed for our confirmation. The modal stays open
-      // until the person closes it.
-      unsubscribe = subscribeBookingSuccess(cal as unknown as CalEventApi, (b) => {
-        setBooking(b);
-        setStep('booked');
-        track('demo_booked', { source, location: window.location.pathname });
-        onBookingSuccessful?.();
+    void getCalApi({ namespace: calNamespace })
+      .then((cal) => {
+        if (cancelled) return;
+        cal('ui', { hideEventTypeDetails: false, layout: 'month_view' });
+        // A booking swaps the embed for our confirmation. The modal stays open
+        // until the person closes it.
+        unsubscribe = subscribeBookingSuccess(cal as unknown as CalEventApi, (b) => {
+          setBooking(b);
+          unsubscribe?.();
+          unsubscribe = undefined;
+          setStep('booked');
+          track('demo_booked', { source, location: window.location.pathname });
+          onBookingSuccessful?.();
+        });
+      })
+      .catch(() => {
+        /* The external calendar link stays available if the embed fails. */
       });
-    });
     return () => {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [open, calNamespace, onBookingSuccessful, source]);
+  }, [open, step, calNamespace, onBookingSuccessful, source]);
 
   /** Clear one field's error as soon as the person edits that field. */
   const clearError = (key: FieldKey) =>
@@ -262,6 +284,7 @@ export function DemoQualifierModal({
     });
 
   const submit = useCallback(async () => {
+    if (pendingRequest.current) return;
     // Every problem shows at once, under its own field, and the first one
     // takes focus. The form sets `noValidate`, so the browser's own bubbles
     // never cover these.
@@ -270,14 +293,17 @@ export function DemoQualifierModal({
     if (!company.trim()) found.company = t('errorCompany');
     if (!EMAIL_RE.test(email.trim())) found.email = t('errorEmail');
     if (!size) found.size = t('errorSize');
+    if (workingSession && !goal.trim()) found.goal = tWorking('errorGoal');
     setErrors(found);
     const first = (Object.keys(FIELD_ID) as FieldKey[]).find((k) => found[k]);
     if (first || !size) {
       if (first) document.getElementById(FIELD_ID[first])?.focus();
       return;
     }
-    const qualified = sizeQualifies(size, email);
+    const qualified = workingSession || sizeQualifies(size, email);
 
+    pendingRequest.current = true;
+    setSubmitError(false);
     setSubmitting(true);
     try {
       const response = await fetch('/api/demo-request', {
@@ -293,22 +319,30 @@ export function DemoQualifierModal({
           source,
         }),
       });
-      if (!response.ok) throw new Error(`Demo request failed: ${response.status}`);
+      if (!response.ok || (await response.json()).persisted !== true) {
+        throw new Error(`Demo request was not stored: ${response.status}`);
+      }
       track('demo_requested', { source, qualified, location: window.location.pathname });
       setStep(qualified ? 'cal' : 'received');
     } catch {
-      errorToast(tI18nHardcoded.raw('i18nComplete.text5859e6efd762'));
+      if (workingSession) setSubmitError(true);
+      else errorToast(tI18nHardcoded.raw('i18nComplete.text5859e6efd762'));
     } finally {
+      pendingRequest.current = false;
       setSubmitting(false);
     }
-  }, [email, company, size, name, goal, source, t, tI18nHardcoded]);
+  }, [email, company, size, name, goal, source, t, tI18nHardcoded, tWorking, workingSession]);
 
   const calConfig: Record<string, string> = { layout: 'month_view' };
   if (name.trim()) calConfig.name = name.trim();
   if (email.trim()) calConfig.email = email.trim();
-  if (company.trim()) calConfig[CAL_FIELD_COMPANY_NAME] = company.trim();
-  if (size) calConfig[CAL_FIELD_COMPANY_SIZE] = size;
-  if (goal.trim()) calConfig.notes = `Goal: ${goal.trim()}`;
+  // The working-session calendar needs only booking contact details. Keep the
+  // workflow and company info in Sales rather than forwarding them to Cal.com.
+  if (!workingSession) {
+    if (company.trim()) calConfig[CAL_FIELD_COMPANY_NAME] = company.trim();
+    if (size) calConfig[CAL_FIELD_COMPANY_SIZE] = size;
+    if (goal.trim()) calConfig.notes = `Goal: ${goal.trim()}`;
+  }
 
   /** The props that tie an input to its error line. */
   const invalidProps = (key: FieldKey) =>
@@ -317,21 +351,41 @@ export function DemoQualifierModal({
       : {};
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        if (!workingSession || !pendingRequest.current) onOpenChange(next);
+      }}
+    >
       {step === 'cal' ? (
         <ModalContent
           showCloseButton={false}
           variant="base"
           className="gap-0 space-y-0 overflow-hidden p-0 lg:max-w-lg"
         >
-          <ModalTitle className="sr-only">{t('meetingTitle')}</ModalTitle>
+          <ModalTitle className="sr-only">{meetingTitle}</ModalTitle>
           <ModalDescription className="sr-only">{t('stepTime')}</ModalDescription>
-          <DemoHeader step={1} />
-          <div className="mt-4 h-[min(780px,82vh)] overflow-y-auto">
+          <DemoHeader step={1} meetingTitle={meetingTitle} />
+          {workingSession && (
+            <div className="flex flex-wrap items-baseline justify-between gap-2 px-6 pt-3 text-xs">
+              <p role="status" className="text-muted-foreground">
+                {tWorking('saved')}
+              </p>
+              <a
+                href={`https://cal.com/${calLink}`}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-4"
+              >
+                {tWorking('openCalendar')}
+              </a>
+            </div>
+          )}
+          <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
             <Cal
               namespace={calNamespace}
               calLink={calLink}
-              style={{ width: '100%', height: '100%' }}
+              style={{ width: '100%', height: 'min(640px, 70dvh)' }}
               config={calConfig}
             />
           </div>
@@ -373,7 +427,7 @@ export function DemoQualifierModal({
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-foreground truncate text-xl font-semibold">
-                  {t('meetingTitle')}
+                  {meetingTitle}
                 </span>
                 {slot && (
                   <span className="text-foreground pt-0.5 text-sm tabular-nums">
@@ -436,7 +490,7 @@ export function DemoQualifierModal({
               void submit();
             }}
           >
-            <DemoHeader step={0} />
+            <DemoHeader step={0} meetingTitle={meetingTitle} />
 
             <ModalHeader className="gap-1.5 px-6 pt-6">
               <ModalTitle className="text-lg font-medium text-balance">
@@ -455,6 +509,7 @@ export function DemoQualifierModal({
                       {tI18nHardcoded.raw('i18nComplete.textdcd1d5223f73')}
                     </FieldLabel>
                     <Input
+                      autoFocus={workingSession}
                       id={FIELD_ID.name}
                       value={name}
                       onChange={(e) => {
@@ -465,6 +520,7 @@ export function DemoQualifierModal({
                         'autoFeaturesContactDemoQualifierModalJsxAttrPlaceholderYourName7a7a05ae',
                       )}
                       autoComplete="name"
+                      maxLength={160}
                       required
                       {...invalidProps('name')}
                     />
@@ -487,6 +543,7 @@ export function DemoQualifierModal({
                         'autoFeaturesContactDemoQualifierModalJsxAttrPlaceholderAcmeInc4c41f6f1',
                       )}
                       autoComplete="organization"
+                      maxLength={200}
                       required
                       {...invalidProps('company')}
                     />
@@ -508,12 +565,14 @@ export function DemoQualifierModal({
                     onChange={(e) => {
                       setEmail(e.target.value);
                       clearError('email');
-                      if (!isWorkEmail(e.target.value)) setSize((s) => (s === '1-10' ? null : s));
+                      if (!workingSession && !isWorkEmail(e.target.value))
+                        setSize((s) => (s === '1-10' ? null : s));
                     }}
                     placeholder={tI18nHardcoded.raw(
                       'autoFeaturesContactDemoQualifierModalJsxAttrPlaceholderYouCompanyee6aa000',
                     )}
                     autoComplete="email"
+                    maxLength={254}
                     required
                     {...invalidProps('email')}
                   />
@@ -559,28 +618,48 @@ export function DemoQualifierModal({
 
                 <Field className="gap-1.5">
                   <FieldLabel htmlFor="dq-goal" className="gap-1.5">
-                    {tI18nHardcoded.raw(
-                      'autoFeaturesContactDemoQualifierModalJsxTextWhatDoYoud0acfddd',
+                    {workingSession
+                      ? tWorking('goal')
+                      : tI18nHardcoded.raw(
+                          'autoFeaturesContactDemoQualifierModalJsxTextWhatDoYoud0acfddd',
+                        )}
+                    {!workingSession && (
+                      <span className="text-muted-foreground font-normal">
+                        {tI18nHardcoded.raw('i18nComplete.text0059798b7f70')}
+                      </span>
                     )}
-                    <span className="text-muted-foreground font-normal">
-                      {tI18nHardcoded.raw('i18nComplete.text0059798b7f70')}
-                    </span>
                   </FieldLabel>
                   <Textarea
                     id="dq-goal"
                     value={goal}
-                    onChange={(e) => setGoal(e.target.value)}
-                    placeholder={tI18nHardcoded.raw(
-                      'autoFeaturesContactDemoQualifierModalJsxAttrPlaceholderEGcf1d0320',
-                    )}
+                    onChange={(e) => {
+                      setGoal(e.target.value);
+                      clearError('goal');
+                    }}
+                    placeholder={
+                      workingSession
+                        ? tWorking('goalPlaceholder')
+                        : tI18nHardcoded.raw(
+                            'autoFeaturesContactDemoQualifierModalJsxAttrPlaceholderEGcf1d0320',
+                          )
+                    }
                     rows={3}
+                    maxLength={1000}
+                    required={workingSession}
                     className="resize-none"
+                    {...invalidProps('goal')}
                   />
+                  <FieldError id={`${FIELD_ID.goal}-error`} message={errors.goal} />
                 </Field>
               </FieldGroup>
             </ModalBody>
 
-            <div className="px-6 pt-6 pb-6">
+            <div className="flex flex-col gap-3 px-6 pt-6 pb-6">
+              {submitError && (
+                <p role="alert" className="text-destructive text-xs">
+                  {tWorking('saveError')}
+                </p>
+              )}
               <Button
                 type="submit"
                 size="lg"
@@ -597,11 +676,19 @@ export function DemoQualifierModal({
                   </>
                 ) : (
                   <>
-                    {t('seeTimes')}
+                    {workingSession ? tWorking('submit') : t('seeTimes')}
                     <ArrowRight className="transition-transform duration-(--duration-fast) ease-out group-hover/cta:translate-x-0.5 motion-reduce:transition-none" />
                   </>
                 )}
               </Button>
+              {workingSession && (
+                <p className="text-muted-foreground text-xs text-pretty">
+                  {tWorking('privacyNote')}{' '}
+                  <Link href="/legal?tab=privacy" className="underline underline-offset-4">
+                    {tWorking('privacyLink')}
+                  </Link>
+                </p>
+              )}
             </div>
           </form>
         </ModalContent>
@@ -625,13 +712,21 @@ export function DemoQualifierModal({
           </ModalHeader>
 
           <div className="space-y-4 px-6 pt-6">
-            <BannerAlert variant="success" ><BannerAlertMedia><Check /></BannerAlertMedia><BannerAlertTitle>{tI18nHardcoded.raw(
-                'autoFeaturesContactDemoQualifierModalJsxAttrTitleWeLle3d686d7',
-              )}</BannerAlertTitle><BannerAlertDescription>
-              {tI18nHardcoded.raw(
-                'autoFeaturesContactDemoQualifierModalJsxTextKortixIsBuilt9d7721e7',
-              )}
-            </BannerAlertDescription></BannerAlert>
+            <BannerAlert variant="success">
+              <BannerAlertMedia>
+                <Check />
+              </BannerAlertMedia>
+              <BannerAlertTitle>
+                {tI18nHardcoded.raw(
+                  'autoFeaturesContactDemoQualifierModalJsxAttrTitleWeLle3d686d7',
+                )}
+              </BannerAlertTitle>
+              <BannerAlertDescription>
+                {tI18nHardcoded.raw(
+                  'autoFeaturesContactDemoQualifierModalJsxTextKortixIsBuilt9d7721e7',
+                )}
+              </BannerAlertDescription>
+            </BannerAlert>
             <p className="text-muted-foreground text-sm text-pretty">
               {tI18nHardcoded.raw('autoFeaturesContactDemoQualifierModalJsxTextSpinUpYour0b48cac5')}
             </p>
