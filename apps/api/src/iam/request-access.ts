@@ -20,7 +20,6 @@ export const REQUESTABLE_RESOURCE_TYPES = [
   'command',
   'extension',
   'tool',
-  'channel',
   'role',
 ] as const;
 export type RequestableResourceType = (typeof REQUESTABLE_RESOURCE_TYPES)[number];
