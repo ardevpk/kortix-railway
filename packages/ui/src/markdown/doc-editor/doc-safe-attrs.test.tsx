@@ -144,7 +144,9 @@ describe('a node view that throws', () => {
       throw new Error('synthetic node view failure');
     }
     const Safe = safeNodeView(Broken);
-    const props = { node: { attrs: {} } } as unknown as ReactNodeViewProps;
+    // A node view always gets its editor: the view follows its mode.
+    const editor = new Editor({ extensions: docExtensions({ placeholder: () => '' }) });
+    const props = { node: { attrs: {} }, editor } as unknown as ReactNodeViewProps;
     const host = browser.document.createElement('div');
     browser.document.body.appendChild(host);
     root = createRoot(host as unknown as HTMLElement, { onUncaughtError: (error) => errors.push(error), onCaughtError: () => {} });

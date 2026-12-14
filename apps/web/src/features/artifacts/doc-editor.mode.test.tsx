@@ -124,3 +124,16 @@ test('a new, empty doc opens in Editing', async () => {
   expect(tabs()).toEqual(['Viewing:false', 'Editing:true']);
   expect(editor.getAttribute('contenteditable')).toBe('true');
 });
+
+test("a code block's controls follow the mode, and switching modes saves nothing", async () => {
+  markdown = `${DOC}\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n`;
+  const editor = await open('code', true);
+  const languageField = () => editor.querySelector('.kx-code figcaption input') as HTMLInputElement | null;
+  expect(languageField()).toBeNull();
+  await click(container.querySelectorAll('[role="tab"]')[1]!);
+  expect(languageField()?.value).toBe('ts');
+  await click(container.querySelectorAll('[role="tab"]')[0]!);
+  expect(languageField()).toBeNull();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+  expect(saved).toEqual([]);
+});

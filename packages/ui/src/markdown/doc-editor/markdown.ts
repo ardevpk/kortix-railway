@@ -498,11 +498,12 @@ function turndown(): TurndownService {
   td.escape = (text: string) => escape(text).replace(/(\w)\\_(?=\w)/g, '$1_');
   td.remove(['label']);
   // A link that reads as its own address (a bare URL in the file) saves bare, as it was written, when
-  // GFM reads it back as the same link: no space, bracket or quote, no closing punctuation.
+  // GFM reads it back as the same link: no space, bracket or quote, no closing punctuation, no title
+  // (a bare URL has nowhere to keep one).
   td.addRule('autolink', {
     filter: (node) => {
       const href = node.nodeName === 'A' ? node.getAttribute('href') : null;
-      return !!href && node.textContent === href && /^https?:\/\/[^\s<>()[\]"'`]*[^\s<>()[\]"'`.,;:!?*_~]$/.test(href);
+      return !!href && !node.getAttribute('title') && node.textContent === href && /^https?:\/\/[^\s<>()[\]"'`]*[^\s<>()[\]"'`.,;:!?*_~]$/.test(href);
     },
     // The text is the address (the filter): written as is, never escaped.
     replacement: (_content, node) => node.textContent ?? '',

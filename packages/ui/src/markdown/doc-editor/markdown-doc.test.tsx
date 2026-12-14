@@ -169,6 +169,23 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
     expect(await click(link)).toBe(true);
   });
 
+  test("a code block's controls follow the mode: its language is a field in Editing, a caption in Viewing", async () => {
+    const changes: string[] = [];
+    const editor = await mount({ value: FILE, onChange: (next) => changes.push(next) });
+    const caption = () => editor.querySelector('.kx-code figcaption')!;
+    expect(caption().querySelector('input')).toBeNull();
+    expect(caption().textContent).toContain('ts');
+    await click(host.querySelectorAll('[role="tab"]')[1]!);
+    expect((caption().querySelector('input') as HTMLInputElement | null)?.value).toBe('ts');
+    await click(host.querySelectorAll('[role="tab"]')[0]!);
+    expect(caption().querySelector('input')).toBeNull();
+    // Typing while reading lands in Editing with the controls on too.
+    await typeAfter('Closing paragraph', { key: '!' });
+    expect((caption().querySelector('input') as HTMLInputElement | null)?.value).toBe('ts');
+    // Switching modes changes no byte of the file.
+    expect(changes).toEqual([FILE.replace('Closing paragraph.', 'Closing paragraph!.')]);
+  });
+
   test('Editing: the caret in a link shows its menu: Open opens it, Remove keeps the text without the link', async () => {
     const changes: string[] = [];
     const editor = await mount({ value: FILE, onChange: (next) => changes.push(next) });

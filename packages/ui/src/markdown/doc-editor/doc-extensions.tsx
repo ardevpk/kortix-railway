@@ -122,8 +122,8 @@ function CodeBlockView({ node, editor, updateAttributes }: ReactNodeViewProps) {
   const source = node.textContent.trim();
   const language = attrString(node.attrs.language);
   const diagram = language === 'mermaid' && source;
-  // A diagram shows as a picture; its source opens only for someone editing it.
-  const showSource = !diagram || editing;
+  // A diagram shows as a picture; its source opens only for someone editing it, in Editing.
+  const showSource = !diagram || (editing && editor.isEditable);
   return (
     <NodeViewWrapper as="div">
       {/* The UnifiedMarkdown code figure: a language caption with copy, then the code. */}

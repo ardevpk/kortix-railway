@@ -32,6 +32,15 @@ function domSelection(editor: Editor): { from: number; to: number } | null {
 }
 
 /**
+ * Sets the editor editable or not without its `update` event (no edit happened), then an empty
+ * transaction tells its node views (`safeNodeView`), so their controls follow the mode.
+ */
+function setEditable(editor: Editor, editable: boolean) {
+  editor.setEditable(editable, false);
+  editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+}
+
+/**
  * The mode of a doc a person may edit: it sets the editor editable in
  * Editing only. Viewing, a character typed with the selection in the doc
  * switches to Editing and lands there, so editing starts by typing. Without
@@ -45,7 +54,7 @@ export function useDocMode(
   const [chosen, setMode] = useState<DocMode>(initial);
   const mode = canEdit ? chosen : 'viewing';
   useEffect(() => {
-    if (editor && !editor.isDestroyed && editor.isEditable !== (mode === 'editing')) editor.setEditable(mode === 'editing', false);
+    if (editor && !editor.isDestroyed) setEditable(editor, mode === 'editing');
   }, [editor, mode]);
   useEffect(() => {
     if (!editor || !canEdit || mode === 'editing') return;
@@ -56,7 +65,7 @@ export function useDocMode(
       const range = domSelection(editor);
       if (!range) return;
       event.preventDefault();
-      editor.setEditable(true, false);
+      setEditable(editor, true);
       setMode('editing');
       editor.chain().focus().setTextSelection(range).insertContent(event.key).run();
     };
@@ -71,7 +80,7 @@ export function DocModeToggle({ mode, onMode }: { mode: DocMode; onMode: (mode: 
   const t = useTranslations('artifacts.docPage');
   return (
     <Tabs value={mode} onValueChange={(value) => onMode(value === 'editing' ? 'editing' : 'viewing')}>
-      <TabsList variant="segmented">
+      <TabsList size="sm">
         <TabsTrigger value="viewing">{t('viewing')}</TabsTrigger>
         <TabsTrigger value="editing">{t('editing')}</TabsTrigger>
       </TabsList>

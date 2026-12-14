@@ -67,4 +67,10 @@ describe('doc Markdown round trip', () => {
     // An address GFM would end early (closing punctuation) keeps its brackets.
     expect(htmlToMarkdown('<p><a href="https://example.com/a.">https://example.com/a.</a></p>')).toBe('[https://example.com/a.](https://example.com/a.)\n');
   });
+
+  test('a link that reads as its address keeps its title when the line around it is edited', () => {
+    const saved = htmlToMarkdown(asEditorHtml('See! [https://example.com](https://example.com "Reference title").\n'));
+    expect(saved).toBe('See! [https://example.com](https://example.com "Reference title").\n');
+    expect(markdownToHtml(saved)).toContain('title="Reference title"');
+  });
 });
