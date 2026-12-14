@@ -1,6 +1,6 @@
 {
-  "id": "f7983747-2089-45aa-bd14-b33c80762b42",
-  "prevId": "2b26e939-4638-470f-985a-d8b37bdb59fa",
+  "id": "6f944ead-d1c5-4802-8236-b54ffcf363d1",
+  "prevId": "36aa44a6-f1bc-4eea-b1cf-58e9cec93512",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -38868,6 +38868,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_turns_ended_time_idx": {
+          "name": "session_turns_ended_time_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ended_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "first"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"session_turns\".\"state\" = 'ended'",
           "concurrently": false,
           "method": "btree",
           "with": {}
