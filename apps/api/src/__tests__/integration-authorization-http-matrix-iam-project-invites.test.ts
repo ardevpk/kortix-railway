@@ -15,7 +15,7 @@ registerAuthorizationMatrix('iam-project-invites', Object.fromEntries(operations
   const email = `${inviteId}@example.test`;
   const list = operation === 'access.invites.list';
   const grants = [{ project_id: cell.projectId, role: 'member' as const }];
-  await db.insert(accountInvitations).values({ inviteId, accountId: cell.accountId, email, initialRole: 'member', bootstrapGrants: grants,
+  await db.insert(accountInvitations).values({ inviteId, accountId: cell.accountId, email, initialRole: 'member', createdForProjectId: cell.projectId, bootstrapGrants: grants,
     expiresAt: new Date('2099-01-01T00:00:00.000Z') });
   const sibling = !list && projectManager(cell) && (cell.role === 'owner' || cell.role === 'manager')
     ? await seedProject('invite-sibling', { accountId: cell.accountId }) : null;
