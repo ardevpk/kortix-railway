@@ -484,6 +484,10 @@ export interface VolumeInfo {
   head_stamp?: string | null;
   /** The volume's history setting; null is storage's default policy. Absent from a storage version without the setting. */
   retention?: VolumeRetention | null;
+  /** A block volume's sync mode: `drive` (live sync, keep-both) or `git` (a mount is one writer's working copy). */
+  sync_mode?: string;
+  /** Boxes that mount the volume and run now. A stopped box does not count. */
+  live_mounts?: number;
 }
 
 /**

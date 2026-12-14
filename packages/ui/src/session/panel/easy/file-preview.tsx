@@ -36,7 +36,8 @@ import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
+import { isSandboxNotReadyError } from '@kortix/sdk';
+import { writeFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
@@ -335,7 +336,7 @@ export function FilePreview({
   // uses, and Save writes its bytes over the file in the session's computer.
   const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
-  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
+  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());

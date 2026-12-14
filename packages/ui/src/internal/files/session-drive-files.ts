@@ -72,6 +72,11 @@ interface DriveFilesScope {
 
 let scope: DriveFilesScope | null = null;
 
+/** The open session the file client resolves its paths against, or null (no session page). */
+export function sessionFilesScope(): DriveFilesScope | null {
+  return scope;
+}
+
 /**
  * Make `next` the session drive paths resolve against; returns its undo. The
  * undo restores the scope it replaced: a review item's files open over a

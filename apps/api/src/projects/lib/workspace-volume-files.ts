@@ -1,0 +1,232 @@
+/**
+ * A session's Workspace Volume as files: the Platinum volume `kws-<session_id>`
+ * that every box of the session mounts at /workspace
+ * (platform/services/workspace-volume.ts), read and written through the
+ * Platinum volumes API instead of through a box.
+ *
+ * Reads never need a box: a session whose box never started, is stopped, or
+ * failed to boot still lists, previews and downloads its files. A box saves
+ * its writes to the volume when it stops (measured on Platinum, 2026-12-14:
+ * a file the box wrote just before the stop read back at once).
+ *
+ * A running box is the volume's live copy: its writes reach the volume some
+ * seconds later. So a client reads and writes through the box while one runs,
+ * and here only while none does. A write is refused with 409
+ * `workspace_volume_mounted` unless all three hold:
+ * - no box of the session is starting or running (`session_sandboxes`);
+ * - Platinum counts no live mount of the volume;
+ * - the volume syncs in `drive` mode, or no box mounts it at all. A box that
+ *   mounts a `git` volume is its one writer and does not take a write the API
+ *   made after its mount; a `drive` volume does (measured on Platinum,
+ *   2026-12-14: a file written, one edited, one renamed and a folder made
+ *   while the box was stopped all showed in the resumed box, and stayed).
+ */
+import { sessionSandboxes } from '@kortix/db';
+import { eq } from 'drizzle-orm';
+
+import {
+  DriveStorageError,
+  type DriveVolume,
+  getDriveVolume,
+  listVolumeFiles,
+  makeVolumeFolder,
+  moveVolumeFile,
+  readVolumeFile,
+  removeVolumeFile,
+  writeVolumeFile,
+} from '../../drives/volumes';
+import { recordedWorkspaceVolume, WORKSPACE_VOLUME_MOUNT, type WorkspaceVolume } from '../../platform/services/workspace-volume';
+import { db } from '../../shared/db';
+import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
+
+/**
+ * The session's box, as far as its Workspace Volume is concerned.
+ * `none`: no box ever started, or Platinum removed the last one.
+ * `stopped`: a box exists and is not running (stopped, or failed).
+ * `running`: a box is starting or running.
+ */
+export type WorkspaceBoxState = 'none' | 'stopped' | 'running';
+
+export interface WorkspaceVolumeView {
+  /** The Platinum volume, `kws-<session_id>`. */
+  name: string;
+  /** Its Platinum region; null = the home region. */
+  region: string | null;
+  /** Where every box of the session mounts it. */
+  mount: typeof WORKSPACE_VOLUME_MOUNT;
+  box: WorkspaceBoxState;
+  /** True when a write goes to the volume now; false: write through the box. */
+  writable: boolean;
+}
+
+/** A refusal the routes answer with: status, stable code, sentence. */
+export class WorkspaceVolumeFilesError extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'WorkspaceVolumeFilesError';
+  }
+}
+
+export const WORKSPACE_VOLUME_MOUNTED_MESSAGE =
+  'This session’s computer has its workspace open. Change its files through the computer while it runs.';
+
+/** The box state of one `session_sandboxes` row (none for no row). */
+export function workspaceBoxState(row: { status: string; metadata: Record<string, unknown> | null } | undefined): WorkspaceBoxState {
+  if (!row) return 'none';
+  if (row.status === 'provisioning' || row.status === 'active') return 'running';
+  // An archived box mounts the volume until Platinum confirms it removed.
+  if (row.status === 'archived' && row.metadata?.[PROVIDER_REMOVED_KEY]) return 'none';
+  return 'stopped';
+}
+
+/** Whether a write may go to the volume (the header's three conditions). */
+export function workspaceVolumeWritable(box: WorkspaceBoxState, info: { sync_mode?: string; live_mounts?: number }): boolean {
+  if (box === 'running' || (info.live_mounts ?? 0) > 0) return false;
+  return box === 'none' || info.sync_mode === 'drive';
+}
+
+async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {
+  const [row] = await db
+    .select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
+    .from(sessionSandboxes)
+    .where(eq(sessionSandboxes.sessionId, sessionId))
+    .limit(1);
+  return workspaceBoxState(row);
+}
+
+/** The volume a session records, or a 404 refusal for a session without one (a box-disk or My Kortix session). */
+function volumeOf(sessionId: string, sessionMetadata: unknown): WorkspaceVolume {
+  const volume = recordedWorkspaceVolume(sessionId, sessionMetadata);
+  if (!volume) throw new WorkspaceVolumeFilesError(404, 'no_workspace_volume', 'This session keeps its files on its computer, not on a workspace volume.');
+  return volume;
+}
+
+/** The storage address: the volume in its region, outside the Files write fence (no drive row names it). */
+function storage(volume: WorkspaceVolume): DriveVolume {
+  return { name: volume.name, region: volume.location, unfenced: true };
+}
+
+/** The box state and the write verdict. A box that runs answers without asking Platinum. */
+async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise<{ box: WorkspaceBoxState; writable: boolean }> {
+  const box = await readBoxState(sessionId);
+  if (box === 'running') return { box, writable: false };
+  return { box, writable: workspaceVolumeWritable(box, await getDriveVolume(storage(volume))) };
+}
+
+export async function workspaceVolumeView(sessionId: string, sessionMetadata: unknown): Promise<WorkspaceVolumeView> {
+  const volume = volumeOf(sessionId, sessionMetadata);
+  const { box, writable } = await writeVerdict(sessionId, volume);
+  return { name: volume.name, region: volume.location, mount: WORKSPACE_VOLUME_MOUNT, box, writable };
+}
+
+/**
+ * A client path as the volume names it. The client speaks the box's paths:
+ * `/workspace/a/b.txt`, `/workspace`, or `a/b.txt` relative to the mount. A
+ * path outside the mount, or with a `.` or `..` segment, is refused.
+ */
+export function volumePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
+  const value = (raw ?? '').trim();
+  const invalid = () => new WorkspaceVolumeFilesError(400, 'invalid_path', 'Invalid path');
+  if (value.includes('\0') || value.includes('\\')) throw invalid();
+  let rest = value;
+  if (value === WORKSPACE_VOLUME_MOUNT || value.startsWith(`${WORKSPACE_VOLUME_MOUNT}/`)) rest = value.slice(WORKSPACE_VOLUME_MOUNT.length);
+  else if (value.startsWith('/')) throw invalid();
+  const segments = rest.split('/').filter((s) => s !== '');
+  if (segments.some((s) => s === '.' || s === '..')) throw invalid();
+  if (!opts.allowRoot && segments.length === 0) throw invalid();
+  return `/${segments.join('/')}`;
+}
+
+/** The box's path of a volume path: `/a/b.txt` → `/workspace/a/b.txt`. */
+export function mountPath(path: string): string {
+  return path === '/' ? WORKSPACE_VOLUME_MOUNT : `${WORKSPACE_VOLUME_MOUNT}${path}`;
+}
+
+export interface WorkspaceFileEntry {
+  name: string;
+  /** The box's path: `/workspace/a/b.txt`. */
+  path: string;
+  type: 'file' | 'directory';
+  size: number;
+  /** Milliseconds since the epoch, as storage reports it. */
+  mtime: number;
+}
+
+/** Storage's root holds `lost+found`; no box shows it as a file of the session. */
+const HIDDEN_AT_ROOT = new Set(['/lost+found']);
+const LIST_TIMEOUT_MS = 30_000;
+
+export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined): Promise<WorkspaceFileEntry[]> {
+  const volume = volumeOf(sessionId, sessionMetadata);
+  const path = volumePath(rawPath, { allowRoot: true });
+  let entries;
+  try {
+    // A signal skips the Files listing memo: a box that stopped a moment ago saved files a memoized listing lacks.
+    entries = await listVolumeFiles(storage(volume), path, false, AbortSignal.timeout(LIST_TIMEOUT_MS));
+  } catch (err) {
+    // A volume nothing wrote to yet has no root folder.
+    if (path === '/' && err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return [];
+    throw err;
+  }
+  return entries
+    .filter((e) => e.type !== 'symlink' && !HIDDEN_AT_ROOT.has(e.path))
+    .map((e) => ({
+      name: e.path.slice(e.path.lastIndexOf('/') + 1),
+      path: mountPath(e.path),
+      type: e.type === 'dir' ? ('directory' as const) : ('file' as const),
+      size: Number(e.size ?? 0),
+      mtime: Number(e.mtime ?? 0),
+    }))
+    .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'directory' ? -1 : 1));
+}
+
+export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, range?: string): Promise<{ path: string; response: Response }> {
+  const volume = volumeOf(sessionId, sessionMetadata);
+  const path = volumePath(rawPath, { allowRoot: false });
+  return { path, response: await readVolumeFile(storage(volume), path, range) };
+}
+
+/** The volume of a write, refused unless {@link workspaceVolumeWritable}. */
+async function writableVolume(sessionId: string, sessionMetadata: unknown): Promise<DriveVolume> {
+  const volume = volumeOf(sessionId, sessionMetadata);
+  if (!(await writeVerdict(sessionId, volume)).writable) {
+    throw new WorkspaceVolumeFilesError(409, 'workspace_volume_mounted', WORKSPACE_VOLUME_MOUNTED_MESSAGE);
+  }
+  return storage(volume);
+}
+
+export async function writeWorkspaceFile(
+  sessionId: string,
+  sessionMetadata: unknown,
+  rawPath: string | undefined,
+  body: Uint8Array<ArrayBuffer>,
+  opts: { overwrite: boolean; ifMatch?: string },
+): Promise<{ path: string; size: number; version?: string }> {
+  const path = volumePath(rawPath, { allowRoot: false });
+  const written = await writeVolumeFile(await writableVolume(sessionId, sessionMetadata), path, body, opts);
+  return { path: mountPath(path), size: written.size, ...(written.version ? { version: written.version } : {}) };
+}
+
+export async function makeWorkspaceFolder(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined): Promise<string> {
+  const path = volumePath(rawPath, { allowRoot: false });
+  await makeVolumeFolder(await writableVolume(sessionId, sessionMetadata), path);
+  return mountPath(path);
+}
+
+export async function moveWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawFrom: string | undefined, rawTo: string | undefined): Promise<{ from: string; to: string }> {
+  const from = volumePath(rawFrom, { allowRoot: false });
+  const to = volumePath(rawTo, { allowRoot: false });
+  if (to === from || to.startsWith(`${from}/`)) throw new WorkspaceVolumeFilesError(400, 'invalid_move', 'A folder cannot move into itself');
+  await moveVolumeFile(await writableVolume(sessionId, sessionMetadata), from, to);
+  return { from: mountPath(from), to: mountPath(to) };
+}
+
+export async function removeWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, recursive: boolean): Promise<string> {
+  const path = volumePath(rawPath, { allowRoot: false });
+  await removeVolumeFile(await writableVolume(sessionId, sessionMetadata), path, recursive);
+  return mountPath(path);
+}

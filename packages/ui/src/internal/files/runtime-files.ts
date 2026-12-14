@@ -6,17 +6,45 @@
  * download helpers (DOM + JSZip), which consume the SDK's data ops.
  */
 import {
+  blobToFileContent,
   readSessionDriveBlob,
   readSessionDriveContent,
   sessionDriveFileFor,
 } from './session-drive-files';
 import {
+  computerStarted,
+  pathTaken,
+  type SessionWorkspaceVolume,
+  deleteVolumeFile,
+  listVolumeFolder,
+  makeVolumeFolder,
+  moveVolumeFile,
+  readVolumeBlob,
+  uploadVolumeFile,
+  volumeForRead,
+  volumeForWrite,
+  writeVolumeFile,
+} from './session-workspace-volume';
+import {
   authorizePreviewUrl,
+  copyFile as copySandboxFile,
+  createFile as createSandboxFile,
+  deleteFile as deleteSandboxFile,
   type FileContent,
+  FileExistsError,
+  type FileNode,
   isInternalLocalhostUrl,
-  listFiles,
+  listFiles as listSandboxFiles,
+  mkdir as mkdirSandbox,
   readBlob as readSandboxBlob,
   readFile as readSandboxFile,
+  renameFile as renameSandboxFile,
+  toSandboxAbsolutePath,
+  type UploadFileOptions,
+  type UploadResult,
+  uploadFile as uploadSandboxFile,
+  type WriteFileResult,
+  writeFile as writeSandboxFile,
 } from '@kortix/sdk';
 import { getActiveStaticFilePreviewUrl } from '@kortix/sdk/react';
 import { readRuntimeFileWithRetry } from './runtime-file-read';
@@ -24,9 +52,6 @@ import { readRuntimeFileWithRetry } from './runtime-file-read';
 // Data operations — single source of truth in the SDK. Aliased to the names the
 // file panel components already import.
 export {
-  copyFile,
-  createFile,
-  deleteFile,
   findFiles,
   findText,
   getCurrentProject,
@@ -34,14 +59,10 @@ export {
   getServerHealth,
   isServerReachable,
   isUnderSandboxRoot,
-  listFiles,
-  mkdir as mkdirFile,
-  renameFile,
   SANDBOX_FS_ROOTS,
   toDaemonPath,
   toSandboxAbsolutePath,
   toWorkspaceRelative,
-  uploadFile,
 } from '@kortix/sdk';
 export type { UploadResult } from '@kortix/sdk';
 
@@ -49,17 +70,101 @@ export type { UploadResult } from '@kortix/sdk';
 // through the drive API: the box daemon serves only the workspace. See
 // `packages/ui/src/internal/files/session-drive-files`. An explicit `baseUrl` names one
 // session's runtime, so it reads from that box as asked.
+//
+// A /workspace file of the open session goes through its Workspace Volume
+// while its computer does not run, so no file operation starts it or waits
+// for it (`session-workspace-volume`). While it runs, through the box.
+
+/** The largest file one volume write carries (the API's request cap); a larger one goes through the box. */
+const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
+
+/** `write` through the volume, or `box` when the volume is not for it now (the computer runs, or started meanwhile). */
+async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: () => Promise<T>): Promise<T> {
+  const volume = write ? await volumeForWrite(path) : null;
+  if (!volume || !write) return box();
+  try {
+    return await write(volume);
+  } catch (error) {
+    if (computerStarted(error)) return box();
+    throw error;
+  }
+}
+
+/** One folder level. */
+export async function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]> {
+  const volume = baseUrl ? null : await volumeForRead(dirPath);
+  return volume ? listVolumeFolder(volume, dirPath) : listSandboxFiles(dirPath, baseUrl);
+}
 
 /** Read a file's content (text, or base64 for binaries). */
 export async function readFile(filePath: string, baseUrl?: string): Promise<FileContent> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
-  return drive ? readSessionDriveContent(drive) : readSandboxFile(filePath, baseUrl);
+  if (drive) return readSessionDriveContent(drive);
+  const volume = baseUrl ? null : await volumeForRead(filePath);
+  return volume ? blobToFileContent(await readVolumeBlob(volume, filePath)) : readSandboxFile(filePath, baseUrl);
 }
 
 /** Read a file as a Blob. `signal` aborts the download. */
 export async function readFileAsBlob(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
-  return drive ? readSessionDriveBlob(drive, signal) : readSandboxBlob(filePath, baseUrl, signal);
+  if (drive) return readSessionDriveBlob(drive, signal);
+  const volume = baseUrl ? null : await volumeForRead(filePath);
+  return volume ? readVolumeBlob(volume, filePath, signal) : readSandboxBlob(filePath, baseUrl, signal);
+}
+
+/** Upload into `targetPath` (/workspace by default), never over an existing file. */
+export async function uploadFile(file: File | Blob, targetPath?: string, filename?: string, options?: UploadFileOptions): Promise<UploadResult[]> {
+  const dir = targetPath || '/workspace';
+  const name = filename || (file instanceof File ? file.name : '');
+  const viaVolume = name && file.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
+    const landed = await uploadVolumeFile(v, dir, name, file);
+    options?.onProgress?.({ loadedBytes: file.size, totalBytes: file.size });
+    return [landed];
+  } : null;
+  return viaVolumeOrBox(dir, viaVolume, () => uploadSandboxFile(file, targetPath, filename, options));
+}
+
+/** Write `content` to the exact `filePath`, replacing a file there. */
+export async function writeFile(filePath: string, content: Blob | File): Promise<WriteFileResult> {
+  const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
+    const written = await writeVolumeFile(v, filePath, content, true);
+    return { path: written.path, bytes: written.size };
+  } : null;
+  return viaVolumeOrBox(filePath, viaVolume, () => writeSandboxFile(filePath, content));
+}
+
+/** Create an empty file; throws `FileExistsError` when anything is at the path. */
+export async function createFile(filePath: string): Promise<UploadResult[]> {
+  return viaVolumeOrBox(filePath, async (v) => {
+    try {
+      return [await writeVolumeFile(v, filePath, new Blob([]), false)];
+    } catch (error) {
+      if (pathTaken(error)) throw new FileExistsError(toSandboxAbsolutePath(filePath));
+      throw error;
+    }
+  }, () => createSandboxFile(filePath));
+}
+
+/** Copy a file beside `destPath`, never over an existing file. */
+export async function copyFile(sourcePath: string, destPath: string): Promise<UploadResult[]> {
+  const slash = destPath.lastIndexOf('/');
+  return viaVolumeOrBox(destPath, async (v) => [await uploadVolumeFile(v, destPath.slice(0, slash) || '/workspace', destPath.slice(slash + 1), await readFileAsBlob(sourcePath))],
+    () => copySandboxFile(sourcePath, destPath));
+}
+
+/** Delete a file, or a folder with everything in it. */
+export async function deleteFile(filePath: string): Promise<boolean> {
+  return viaVolumeOrBox(filePath, (v) => deleteVolumeFile(v, filePath), () => deleteSandboxFile(filePath));
+}
+
+/** Create a folder, with any missing parents. */
+export async function mkdirFile(dirPath: string): Promise<boolean> {
+  return viaVolumeOrBox(dirPath, (v) => makeVolumeFolder(v, dirPath), () => mkdirSandbox(dirPath));
+}
+
+/** Rename or move. Through the volume an existing destination is refused (409); through the box it is replaced. */
+export async function renameFile(from: string, to: string): Promise<boolean> {
+  return viaVolumeOrBox(from, (v) => moveVolumeFile(v, from, to), () => renameSandboxFile(from, to));
 }
 
 // ── browser-only helpers (DOM/JSZip) — not data-layer, stay in the host UI ──
