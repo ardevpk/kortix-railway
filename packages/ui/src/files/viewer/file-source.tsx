@@ -99,9 +99,17 @@ export interface FileSource {
   editablePreview?: boolean;
   /**
    * Resolves {@link FILE_SAVE_SUGGESTED} when the write saved nothing and went
-   * to a person as a suggestion, which the source announced itself.
+   * to a person as a suggestion, which the source announced itself. May
+   * resolve `{ revision }`: the version it wrote, the condition of the next
+   * save of the same draft.
    */
   save?: (filePath: string, file: File, revision?: string) => Promise<unknown>;
+  /**
+   * The version the bytes of `blob` are (a Blob this source's `useBinaryBlob`
+   * read), or undefined when the source does not know: the `revision` a
+   * binary editor's save names, bound to the bytes its draft was made from.
+   */
+  versionOf?: (blob: Blob) => string | undefined;
   /**
    * A save of this file becomes a suggestion a person reviews (the caller may
    * only read it): the viewer names the save action "Suggest".

@@ -1,0 +1,395 @@
+/**
+ * Integration test (real Postgres, real routes and auth, Platinum stubbed at
+ * `fetch`): a session's Workspace Volume as files, without its box
+ * (`/v1/projects/:p/sessions/:s/workspace-volume`).
+ *
+ * - The view names the volume, its mount and the box state.
+ * - Reads go to the session's own volume, whatever the box does.
+ * - A write goes to the volume only while no box runs and Platinum counts no
+ *   live mount; a stopped box's volume only in `drive` sync mode. Otherwise
+ *   409 `workspace_volume_mounted`, and Platinum gets no write.
+ * - Paths stay inside /workspace; a write that lost a race answers 409.
+ * - Only who sees the session reaches it; another session's credential reads only.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, projectMembers, projectSessions, sessionSandboxes } = await import('@kortix/db');
+const { config } = await import('../config');
+const { db } = await import('../shared/db');
+const { app } = await import('../index');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { seedProject, seedSession } = await import('./helpers/integration-fixtures');
+const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platinum');
+
+const OWNER = crypto.randomUUID();
+const STRANGER = crypto.randomUUID();
+const PT = 'https://api.platinum.test';
+
+const original = {
+  PLATINUM_API_URL: config.PLATINUM_API_URL,
+  PLATINUM_API_KEY: config.PLATINUM_API_KEY,
+  ALLOWED_SANDBOX_PROVIDERS: config.ALLOWED_SANDBOX_PROVIDERS,
+};
+const realFetch = globalThis.fetch;
+let calls: Array<{ method: string; path: string; query: string; headers: Headers; body: string }> = [];
+/** Platinum's volume record: its sync mode and live mounts. */
+let volumeInfo: { sync_mode: string; live_mounts: number } = { sync_mode: 'drive', live_mounts: 0 };
+/** Platinum's mounts of the volume and its newest commits, box (`side`) commits included. */
+let mounts: Array<Record<string, unknown>> = [];
+let commits: Array<Record<string, unknown>> = [];
+/** What Platinum's diff from the head answers. */
+let diffChanges: Array<Record<string, unknown>> = [];
+let answer: (path: string, method: string, query: URLSearchParams) => Response | undefined = () => undefined;
+let project: Awaited<ReturnType<typeof seedProject>>;
+let ownerSecret = '';
+let strangerSecret = '';
+const minted: string[] = [];
+
+const writes = () => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+
+async function volumeSession(record = true): Promise<string> {
+  const sessionId = await seedSession(project, OWNER);
+  if (record) {
+    await db
+      .update(projectSessions)
+      .set({ metadata: { workspace_volume: { name: `kws-${sessionId}`, location: null } } })
+      .where(eq(projectSessions.sessionId, sessionId));
+  }
+  return sessionId;
+}
+
+async function box(sessionId: string, status: 'provisioning' | 'active' | 'stopped' | 'error' | 'archived', metadata: Record<string, unknown> = {}) {
+  await db.insert(sessionSandboxes).values({
+    sandboxId: sessionId,
+    sessionId,
+    accountId: project.account_id,
+    projectId: project.project_id,
+    provider: 'platinum',
+    status,
+    externalId: `sbx_${sessionId.slice(0, 8)}`,
+    metadata,
+  });
+}
+
+function call(secret: string, sessionId: string, rest: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${secret}`);
+  return app.request(`/v1/projects/${project.project_id}/sessions/${sessionId}/workspace-volume${rest}`, { ...init, headers });
+}
+const put = (secret: string, sessionId: string, path: string, body: string, headers: Record<string, string> = {}) =>
+  call(secret, sessionId, `/files/content?${new URLSearchParams({ path })}`, { method: 'PUT', body, headers: { 'content-type': 'text/plain', ...headers } });
+const post = (secret: string, sessionId: string, rest: string, body: unknown) =>
+  call(secret, sessionId, rest, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only session-workspace-volume');
+  config.PLATINUM_API_URL = PT;
+  config.PLATINUM_API_KEY = 'pt_synthetic_workspace_volume_files';
+  config.ALLOWED_SANDBOX_PROVIDERS = ['platinum'];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (url.origin !== PT) return realFetch(input, init);
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : typeof init?.body === 'string' ? init.body : '';
+    calls.push({ method, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body });
+    const custom = answer(url.pathname, method, url.searchParams);
+    if (custom) return custom;
+    if (method === 'GET' && /^\/v1\/volumes\/[^/]+$/.test(url.pathname)) return Response.json({ name: url.pathname.split('/').pop(), type: 'block', region: 'eu-west', ...volumeInfo });
+    if (method === 'GET' && url.pathname.endsWith('/mounts')) return Response.json({ mounts });
+    if (method === 'GET' && url.pathname.endsWith('/commits')) return Response.json({ commits });
+    if (method === 'GET' && url.pathname.endsWith('/diff')) return Response.json({ changes: diffChanges, next_cursor: null });
+    if (method === 'PUT') return Response.json({ path: url.searchParams.get('path'), size: body.length, version: 'v2' });
+    // A commit takes a few hundred milliseconds on Platinum (measured 345-461 ms).
+    if (method === 'POST' && url.pathname.endsWith('/commit')) return new Promise<Response>((resolve) => setTimeout(() => resolve(Response.json({ commit_id: 'vc_commit' })), 300));
+    return Response.json({});
+  }) as typeof fetch;
+
+  await db.execute(sql`alter table kortix.account_tokens add column if not exists agent_grant jsonb`);
+  await db.execute(sql`alter table kortix.account_tokens add column if not exists session_id text`);
+  await db.execute(sql`alter table kortix.account_tokens add column if not exists service_account_id uuid`);
+  project = await seedProject('session-workspace-volume');
+  await insertIntoView(db, accountMembers, [{ userId: OWNER, accountId: project.account_id, accountRole: 'owner', isSuperAdmin: false }]);
+  await insertIntoView(db, projectMembers, [{ accountId: project.account_id, projectId: project.project_id, userId: OWNER, projectRole: 'manager' }]);
+  const owner = await createAccountToken({ accountId: project.account_id, userId: OWNER, name: 'workspace-volume-files-owner' });
+  minted.push(owner.tokenId);
+  ownerSecret = owner.secretKey;
+  // A person of another account: no member of this project.
+  const strangerProject = await seedProject('session-workspace-volume-stranger');
+  await insertIntoView(db, accountMembers, [{ userId: STRANGER, accountId: strangerProject.account_id, accountRole: 'owner', isSuperAdmin: false }]);
+  const stranger = await createAccountToken({ accountId: strangerProject.account_id, userId: STRANGER, name: 'workspace-volume-files-stranger' });
+  minted.push(stranger.tokenId);
+  strangerSecret = stranger.secretKey;
+});
+
+beforeEach(() => {
+  calls = [];
+  volumeInfo = { sync_mode: 'drive', live_mounts: 0 };
+  mounts = [];
+  commits = [];
+  diffChanges = [];
+  answer = () => undefined;
+  __resetPlatinumSandboxOriginsForTests();
+});
+
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  Object.assign(config, original);
+  for (const tokenId of minted) await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
+});
+
+describe('session workspace volume', () => {
+  test('a session whose box never started: the view names the volume, and every file operation reaches Platinum without a box', async () => {
+    const s = await volumeSession();
+    const view = await call(ownerSecret, s, '');
+    expect(view.status).toBe(200);
+    expect(await view.json()).toEqual({ name: `kws-${s}`, region: null, mount: '/workspace', box: 'none', writable: true });
+
+    expect((await put(ownerSecret, s, '/workspace/notes/a.txt', 'hello')).status).toBe(200);
+    expect((await post(ownerSecret, s, '/files/mkdir', { path: '/workspace/empty' })).status).toBe(200);
+    expect((await post(ownerSecret, s, '/files/move', { from: '/workspace/notes/a.txt', to: 'notes/b.txt' })).status).toBe(200);
+    expect((await call(ownerSecret, s, `/files?${new URLSearchParams({ path: '/workspace/empty' })}`, { method: 'DELETE' })).status).toBe(200);
+    expect(writes()).toEqual([
+      `PUT /v1/volumes/kws-${s}/files/content`,
+      `POST /v1/volumes/kws-${s}/files/folder`,
+      `POST /v1/volumes/kws-${s}/files/move`,
+      `DELETE /v1/volumes/kws-${s}/files`,
+    ]);
+    const [putCall, mkdirCall, moveCall, deleteCall] = calls.filter((c) => c.method !== 'GET');
+    expect([putCall?.query, putCall?.body]).toEqual(['?path=%2Fnotes%2Fa.txt&overwrite=true', 'hello']);
+    expect(JSON.parse(mkdirCall?.body ?? '')).toEqual({ path: '/empty' });
+    expect(JSON.parse(moveCall?.body ?? '')).toEqual({ src: '/notes/a.txt', dst: '/notes/b.txt', overwrite: false });
+    expect(deleteCall?.query).toBe('?path=%2Fempty&recursive=false');
+  });
+
+  test('a listing is the box view: /workspace paths, folders first, no lost+found or symlinks; an empty volume lists nothing', async () => {
+    const s = await volumeSession();
+    answer = (path, method, query) =>
+      method === 'GET' && path.endsWith('/files')
+        ? query.get('path') === '/'
+          ? Response.json({ entries: [
+              { path: '/z.txt', type: 'file', size: 3, mtime: 1797260000000 },
+              { path: '/lost+found', type: 'dir', size: 0, mtime: 1 },
+              { path: '/link', type: 'symlink', size: 0, mtime: 1 },
+              { path: '/src', type: 'dir', size: 0, mtime: 2 },
+            ] })
+          : Response.json({ code: 'path_not_found' }, { status: 404 })
+        : undefined;
+    const listed = await call(ownerSecret, s, '/files?path=%2Fworkspace');
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ entries: [
+      { name: 'src', path: '/workspace/src', type: 'directory', size: 0, mtime: 2 },
+      { name: 'z.txt', path: '/workspace/z.txt', type: 'file', size: 3, mtime: 1797260000000 },
+    ] });
+    // Each listing reads storage: no cached listing outlives a box that saved files on stop.
+    await call(ownerSecret, s, '/files?path=%2Fworkspace');
+    expect(calls.filter((c) => c.path.endsWith('/files')).length).toBe(2);
+    expect((await call(ownerSecret, s, '/files?path=%2Fworkspace%2Fgone')).status).toBe(404);
+
+    answer = (path, method) => (method === 'GET' && path.endsWith('/files') ? Response.json({ code: 'path_not_found' }, { status: 404 }) : undefined);
+    const empty = await volumeSession();
+    expect(await (await call(ownerSecret, empty, '/files')).json()).toEqual({ entries: [] });
+  });
+
+  test('a read streams the bytes as an inert download', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    answer = (path, method) => (method === 'GET' && path.endsWith('/files/content') ? new Response('<script>1</script>', { headers: { 'content-length': '18', etag: '"v1"' } }) : undefined);
+    const read = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/page.html', download: '1' })}`);
+    expect(read.status).toBe(200);
+    expect(await read.text()).toBe('<script>1</script>');
+    expect(read.headers.get('content-type')).toBe('application/octet-stream');
+    expect(read.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(read.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''page.html");
+    expect(read.headers.get('etag')).toBe('"v1"');
+  });
+
+  test('a box that runs: a read commits its writes first, reads together share one commit, a stopped box is read without one', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    calls = [];
+    await Promise.all([call(ownerSecret, s, '/files?path=%2Fworkspace'), call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt')]);
+    const order = calls.map((c) => `${c.method} ${c.path.replace(`kws-${s}`, 'kws')}`);
+    expect(order.filter((l) => l === 'POST /v1/volumes/kws/commit')).toHaveLength(1);
+    expect(order.indexOf('POST /v1/volumes/kws/commit')).toBe(0);
+    expect(order.slice(1).sort()).toEqual(['GET /v1/volumes/kws/files', 'GET /v1/volumes/kws/files/content'].sort());
+
+    const stopped = await volumeSession();
+    await box(stopped, 'stopped');
+    calls = [];
+    await call(ownerSecret, stopped, '/files?path=%2Fworkspace');
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
+  });
+
+  test('a box that runs and whose writes cannot be committed: list and content refuse (503) instead of answering the older snapshot', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    answer = (path, method) => (method === 'POST' && path.endsWith('/commit') ? Response.json({ code: 'commit_failed' }, { status: 503 }) : undefined);
+    calls = [];
+    expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(503);
+    expect((await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt')).status).toBe(503);
+    expect(calls.filter((c) => c.method === 'GET' && c.path.includes('/files'))).toEqual([]);
+  });
+
+  test('a write while a box starts or runs is refused, and Platinum gets no write', async () => {
+    for (const status of ['provisioning', 'active'] as const) {
+      const s = await volumeSession();
+      await box(s, status);
+      calls = [];
+      expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'running', writable: false });
+      const refused = await put(ownerSecret, s, '/workspace/a.txt', 'x');
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'workspace_volume_mounted' });
+      expect((await post(ownerSecret, s, '/files/move', { from: '/workspace/a', to: '/workspace/b' })).status).toBe(409);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test('a stopped box: its drive-mode volume takes writes; a git-mode volume or a live mount refuses them', async () => {
+    const s = await volumeSession();
+    await box(s, 'stopped');
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'stopped', writable: true });
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+
+    volumeInfo = { sync_mode: 'git', live_mounts: 0 };
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'stopped', writable: false });
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+
+    volumeInfo = { sync_mode: 'drive', live_mounts: 1 };
+    expect((await post(ownerSecret, s, '/files/mkdir', { path: '/workspace/d' })).status).toBe(409);
+    expect(writes()).toEqual([`PUT /v1/volumes/kws-${s}/files/content`]);
+  });
+
+  test('a stopped box whose last writes are not in the volume yet: refused until its newest commit merges and its mount holds nothing unsaved', async () => {
+    const s = await volumeSession();
+    await box(s, 'stopped');
+    // The box committed on stop; the merge into the head has not landed (measured: ~0.6 s later).
+    // `vc_box0` is an older snapshot of the same mount, superseded: the merge job never merges it.
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
+    commits = [
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [] },
+      { id: 'vc_merge1', kind: 'merge', on_head: true, merged_from: ['vc_box1'] },
+      { id: 'vc_box1', kind: 'side', on_head: false, merged_from: [] },
+      { id: 'vc_box0', kind: 'side', on_head: false, merged_from: [] },
+    ];
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ box: 'stopped', writable: false });
+    expect(await (await put(ownerSecret, s, '/workspace/a.txt', 'x')).json()).toMatchObject({ code: 'workspace_volume_mounted' });
+
+    commits = [{ id: 'vc_merge2', kind: 'merge', on_head: true, merged_from: ['vc_box2'] }, ...commits];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+
+    // A newest commit older than the commits read merged long ago.
+    commits = [{ id: 'vc_api9', kind: 'api', on_head: true, merged_from: [] }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+
+    // A stop after no change: its snapshot changes nothing and is never merged; its base holds the writes.
+    const changed = { changed_paths: 1, deleted_paths: 0 };
+    const nothing = { changed_paths: 0, deleted_paths: 0 };
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box3' }];
+    commits = [
+      { id: 'vc_box3', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box2', stats: nothing },
+      { id: 'vc_merge2', kind: 'merge', on_head: true, merged_from: ['vc_box2'] },
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [], stats: changed },
+    ];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+    // The same empty snapshot on a base whose change has not merged: refused.
+    commits = [
+      { id: 'vc_box3', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box2', stats: nothing },
+      { id: 'vc_box2', kind: 'side', on_head: false, merged_from: [], stats: changed },
+    ];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+
+    // A box that caught up with the API's writes commits them back and nothing merges: its files equal the head's.
+    // Compared with the head of its time, not today's: a later API write (vc_api11) moved the head past it.
+    commits = [
+      { id: 'vc_api11', kind: 'api', on_head: true, merged_from: [], created_at: '2026-12-14T17:40:00Z' },
+      { id: 'vc_box4', kind: 'side', on_head: false, merged_from: [], base_id: 'vc_box3', stats: changed, created_at: '2026-12-14T17:36:02Z' },
+      { id: 'vc_api10', kind: 'api', on_head: true, merged_from: [], created_at: '2026-12-14T17:32:10Z' },
+    ];
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 0, last_commit_id: 'vc_box4' }];
+    diffChanges = [];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(200);
+    expect(calls.filter((c) => c.path.endsWith('/diff')).at(-1)?.query).toBe('?from=vc_api10&to=vc_box4&limit=10000');
+    // The same commit holding a file the head of its time lacks (the box's change, not merged yet): refused.
+    diffChanges = [{ path: '/b.txt', change: 'added' }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+
+    mounts = [{ state: 'parked', unflushed: true, dirty_bytes: 0, last_commit_id: 'vc_box2' }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+    mounts = [{ state: 'parked', unflushed: false, dirty_bytes: 4096, last_commit_id: 'vc_box2' }];
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'x')).status).toBe(409);
+    expect(writes()).toEqual(Array(4).fill(`PUT /v1/volumes/kws-${s}/files/content`));
+  });
+
+  test('a removed box no longer mounts the volume: even a git-mode volume takes writes; one being removed does not', async () => {
+    volumeInfo = { sync_mode: 'git', live_mounts: 0 };
+    const removed = await volumeSession();
+    await box(removed, 'archived', { providerRemovedAt: new Date().toISOString() });
+    expect((await put(ownerSecret, removed, '/workspace/a.txt', 'x')).status).toBe(200);
+    const removing = await volumeSession();
+    await box(removing, 'archived');
+    expect((await put(ownerSecret, removing, '/workspace/a.txt', 'x')).status).toBe(409);
+  });
+
+  test('a save from a stale version answers 409 file_changed and names the version it was based on', async () => {
+    const s = await volumeSession();
+    answer = (_path, method) => (method === 'PUT' ? Response.json({ code: 'precondition_failed' }, { status: 412 }) : undefined);
+    const stale = await put(ownerSecret, s, '/workspace/a.txt', 'mine', { 'if-match': '"v1"' });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'file_changed' });
+    expect(calls.find((c) => c.method === 'PUT')?.headers.get('if-match')).toBe('"v1"');
+    // A create-only write over an existing file loses: 409, nothing replaced.
+    answer = (_path, method) => (method === 'PUT' ? Response.json({ code: 'path_exists' }, { status: 409 }) : undefined);
+    const taken = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/a.txt', overwrite: 'false' })}`, { method: 'PUT', body: 'x' });
+    expect(taken.status).toBe(409);
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)?.query).toBe('?path=%2Fa.txt&overwrite=false');
+  });
+
+  test('a path outside /workspace or with a dot segment is refused before storage', async () => {
+    const s = await volumeSession();
+    for (const path of ['/etc/passwd', '/workspace/../etc', '../x', 'a/./b', '/workspace2/x']) {
+      expect((await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path })}`)).status).toBe(400);
+      expect((await put(ownerSecret, s, path, 'x')).status).toBe(400);
+    }
+    expect((await put(ownerSecret, s, '/workspace', 'x')).status).toBe(400);
+    expect((await post(ownerSecret, s, '/files/move', { from: '/workspace/a', to: '/workspace/a/b' })).status).toBe(400);
+    expect(calls.filter((c) => c.path.includes('/files'))).toEqual([]);
+  });
+
+  test('the upload type policy applies: an executable is refused with 415', async () => {
+    const s = await volumeSession();
+    const refused = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/tool.exe' })}`, {
+      method: 'PUT',
+      body: new Uint8Array([0x4d, 0x5a, 0x90, 0x00]),
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    expect(refused.status).toBe(415);
+    expect(writes()).toEqual([]);
+  });
+
+  test('access: no volume 404; a stranger 403 (the project gate, as for the session drives); anonymous 401; another session’s credential reads but does not write; its own write while its box runs is refused', async () => {
+    const plain = await volumeSession(false);
+    expect(await (await call(ownerSecret, plain, '/files')).json()).toMatchObject({ code: 'no_workspace_volume' });
+
+    const s = await volumeSession();
+    calls = [];
+    expect((await call(strangerSecret, s, '/files')).status).toBe(403);
+    expect(calls).toEqual([]);
+    expect((await app.request(`/v1/projects/${project.project_id}/sessions/${s}/workspace-volume`)).status).toBe(401);
+    expect((await call(ownerSecret, 'not-a-uuid', '')).status).toBe(400);
+
+    // A session credential works while its session's box runs.
+    const other = await volumeSession();
+    await db.update(projectSessions).set({ status: 'running' }).where(eq(projectSessions.sessionId, other));
+    await box(other, 'active');
+    const otherToken = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, sessionId: other, name: 'workspace-volume-files-other' });
+    minted.push(otherToken.tokenId);
+    expect((await call(otherToken.secretKey, s, '/files')).status).toBe(200);
+    const refused = await put(otherToken.secretKey, s, '/workspace/a.txt', 'x');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'session_read_only' });
+    // Its own volume while its box runs: write through the box.
+    expect(await (await put(otherToken.secretKey, other, '/workspace/a.txt', 'x')).json()).toMatchObject({ code: 'workspace_volume_mounted' });
+  });
+});

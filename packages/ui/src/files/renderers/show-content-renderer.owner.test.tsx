@@ -42,6 +42,8 @@ const previousConfig = platformConfig();
 beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   childReads.push(url);
+  // Neither session keeps /workspace on a Workspace Volume here: both read their computer, as before.
+  if (url.endsWith('/workspace-volume')) return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
   if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
   if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES', { headers: { 'content-type': 'application/octet-stream' } });
   if (url.includes('/p/child-box/8000/file/content')) return Response.json({ type: 'text', content: 'name\nchild' });
@@ -180,7 +182,8 @@ describe('ShowContentRenderer — a main-session card keeps the active runtime r
       expect(await bytesAt(await drawnSrc(container, 'img'))).toBe('PARENT BYTES');
     });
     expect(new Set(activeBlobReads)).toEqual(new Set(['/workspace/output/chart.png']));
-    expect(childReads).toEqual([]);
+    // The Workspace Volume state check is not a file read.
+    expect(childReads.filter((url) => !url.endsWith('/workspace-volume'))).toEqual([]);
   });
 
   test('a video and a CSV read the active runtime and no session source', async () => {
@@ -190,7 +193,8 @@ describe('ShowContentRenderer — a main-session card keeps the active runtime r
     await inDom('ses_parent', { type: 'csv', path: '/workspace/output/table.csv' }, async () => {});
     expect(new Set(activeBlobReads)).toEqual(new Set(['/workspace/output/clip.mp4']));
     expect(new Set(activeTextReads)).toEqual(new Set(['/workspace/output/table.csv']));
-    expect(childReads).toEqual([]);
+    // The Workspace Volume state check is not a file read.
+    expect(childReads.filter((url) => !url.endsWith('/workspace-volume'))).toEqual([]);
   });
 });
 

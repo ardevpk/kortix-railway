@@ -4,6 +4,8 @@ import { getProjectSession, getSandboxUrlForExternalId, readBlob, readFile } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
+import { blobToFileContent } from '../../internal/files/session-drive-files';
+import { ownerVolumeForRead, readVolumeBlob } from '../../internal/files/session-workspace-volume';
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
 import { keepBlobIfUnchanged } from './hooks/blob-identity';
@@ -21,7 +23,11 @@ export function sessionBlobKey(owner: FileOwner, path: string | null): readonly 
 /** No owner: `useSessionFileSource` still runs (hooks run every render) but a null path never reads. */
 export const NO_OWNER: FileOwner = { projectId: '', sessionId: '' };
 
-/** Read-only live bytes from an explicit session. Never starts or adopts its runtime. */
+/**
+ * Read-only live bytes from an explicit session. Never starts or adopts its
+ * runtime: while its computer does not run, the bytes come from its Workspace
+ * Volume.
+ */
 export function useSessionFileSource(owner: FileOwner): FileSource {
   const { projectId, sessionId } = owner;
   return useMemo(() => {
@@ -31,6 +37,10 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
       const externalId = row.sandbox_url.match(/\/p\/([^/]+)\//)?.[1];
       if (!externalId) throw new Error('This session has no available computer.');
       return getSandboxUrlForExternalId(externalId);
+    }
+    async function bytes(path: string): Promise<Blob> {
+      const volume = await ownerVolumeForRead({ projectId, sessionId }, path);
+      return volume ? readVolumeBlob(volume, path) : readBlob(path, await runtimeUrl());
     }
     const scope = fileOwnerScope({ projectId, sessionId });
     const source: FileSource = {
@@ -42,7 +52,8 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
         queryKey: [...sessionFilesKey({ projectId, sessionId }), 'text', path],
         queryFn: async () => {
           if (!path) throw new Error('No file selected.');
-          return readFile(path, await runtimeUrl());
+          const volume = await ownerVolumeForRead({ projectId, sessionId }, path);
+          return volume ? blobToFileContent(await readVolumeBlob(volume, path)) : readFile(path, await runtimeUrl());
         },
         enabled: !!path,
         retry: false,
@@ -56,7 +67,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
             if (!path) throw new Error('No file selected.');
             // Same bytes keep the same Blob, so a refetch redraws nothing and a
             // digest check of these bytes runs once.
-            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await readBlob(path, await runtimeUrl()));
+            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await bytes(path));
           },
           enabled: !!path,
           retry: false,
@@ -71,7 +82,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
         return { blobUrl, blob: query.data ?? null, isLoading: query.isLoading, error: query.error?.message ?? null };
       },
       download: async (path, name) => {
-        const url = URL.createObjectURL(await readBlob(path, await runtimeUrl()));
+        const url = URL.createObjectURL(await bytes(path));
         const link = document.createElement('a');
         link.href = url;
         link.download = name;

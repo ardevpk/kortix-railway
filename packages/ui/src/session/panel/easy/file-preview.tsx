@@ -29,21 +29,23 @@ import {
   isUsableIntrinsicSize,
 } from '../../../files/viewer';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
-import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
+import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
+import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
+import { isSandboxNotReadyError } from '@kortix/sdk';
+import { writeFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
   useFeatureFlag,
   useRuntimeConnectionStore,
-  useRuntimeStore,
-} from '@kortix/sdk/react';
+  } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -61,6 +63,7 @@ import {
 } from '../../../files/viewer/viewer-actions';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
+import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
 // `getServerSnapshot` pinned to `getInitialState()` — correct for real SSR
@@ -335,10 +338,12 @@ export function FilePreview({
   // uses, and Save writes its bytes over the file in the session's computer.
   const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
-  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
+  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
+  // A computer that does not run while /workspace is its Workspace Volume: previews read the volume's bytes and save in place.
+  const fromVolume = useWorkspaceVolumeSource(useServerHealth().parked, { whileRunning: true }) === 'volume';
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
@@ -418,7 +423,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={fromVolume ? volumeFileSource : editWorkbook ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -559,6 +564,8 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      // An HTML page renders from the volume's bytes while the computer does not run, never its preview server.
+      bytesOnly={fromVolume}
     />
   );
 }

@@ -22,7 +22,7 @@ import { attachmentMime } from '../lib/attachment-mime';
 import { readDriveFile, stripTrailingSlashes, type SessionDrive } from '@kortix/sdk';
 import { sessionDrivesQueryOptions } from '@kortix/sdk/react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 export interface SessionDriveFile {
   driveId: string;
@@ -72,6 +72,11 @@ interface DriveFilesScope {
 
 let scope: DriveFilesScope | null = null;
 
+/** The open session the file client resolves its paths against, or null (no session page). */
+export function sessionFilesScope(): DriveFilesScope | null {
+  return scope;
+}
+
 /**
  * Make `next` the session drive paths resolve against; returns its undo. The
  * undo restores the scope it replaced: a review item's files open over a
@@ -80,9 +85,27 @@ let scope: DriveFilesScope | null = null;
 export function setSessionDriveFilesScope(next: DriveFilesScope): () => void {
   const previous = scope;
   scope = next;
+  notifyScope();
   return () => {
-    if (scope === next) scope = previous;
+    if (scope !== next) return;
+    scope = previous;
+    notifyScope();
   };
+}
+
+const scopeListeners = new Set<() => void>();
+function notifyScope() {
+  for (const listener of scopeListeners) listener();
+}
+function subscribeScope(listener: () => void) {
+  scopeListeners.add(listener);
+  return () => scopeListeners.delete(listener);
+}
+const scopeId = () => (scope ? `${scope.projectId}/${scope.sessionId}` : '');
+
+/** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. Re-renders when it changes. */
+export function useSessionFilesScopeId(): string {
+  return useSyncExternalStore(subscribeScope, scopeId, scopeId);
 }
 
 /** Make the open session's mounts the ones drive paths resolve against. */

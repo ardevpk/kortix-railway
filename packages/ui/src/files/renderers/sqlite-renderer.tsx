@@ -113,6 +113,8 @@ interface SqliteRendererProps {
   bytes?: Blob | null;
   /** Save through that source instead of writing into the sandbox. */
   onSave?: (file: File) => Promise<unknown>;
+  /** Whether the database in memory holds unsaved edits; false again once it unmounts. */
+  onUnsavedChange?: (unsaved: boolean) => void;
 }
 
 async function readDatabaseBytes(filePath: string, bytes: Blob | null | undefined, signal?: AbortSignal): Promise<Blob> {
@@ -257,6 +259,7 @@ export function SqliteRenderer({
   readOnly = false,
   bytes,
   onSave,
+  onUnsavedChange,
 }: SqliteRendererProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   // State
@@ -283,6 +286,11 @@ export function SqliteRenderer({
     rowIndex: number;
   } | null>(null);
   const [expandedEditValue, setExpandedEditValue] = useState('');
+
+  useEffect(() => {
+    onUnsavedChange?.(hasUnsavedChanges);
+    return () => onUnsavedChange?.(false);
+  }, [hasUnsavedChanges, onUnsavedChange]);
 
   // Refs
   const dbRef = useRef<InstanceType<typeof import('sql.js').Database> | null>(null);
