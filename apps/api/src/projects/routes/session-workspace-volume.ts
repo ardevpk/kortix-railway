@@ -4,7 +4,7 @@ import { MAX_DRIVE_REQUEST_BYTES } from '../../drives/limits';
 import { DriveStorageError } from '../../drives/volumes';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
-import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
+import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser } from '../lib/access';
@@ -253,6 +253,8 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       const s = await sessionFor(c, true);
       if (isRefusal(s)) return refuse(c, s);
       const { from, to } = c.req.valid('json');
+      // A checked file must not be renamed to a name the upload policy refuses (as the box's rename is checked).
+      assertUploadName({ surface: 'workspace_file', filename: to });
       try {
         return c.json(await moveWorkspaceFile(s.sessionId, s.metadata, from, to), 200);
       } catch (err) {

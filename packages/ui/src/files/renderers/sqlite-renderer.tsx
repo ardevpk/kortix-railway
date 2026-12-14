@@ -277,7 +277,7 @@ export function SqliteRenderer({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
-  // Bumped by the error-state Retry button. It re-runs the init effect below,
+  // Bumped by the error-state Retry button and by Discard. It re-runs the init effect below,
   // which is all "retry" ever meant — the button used to reload the document.
   const [reloadKey, setReloadKey] = useState(0);
   const [expandedCell, setExpandedCell] = useState<{
@@ -675,48 +675,14 @@ export function SqliteRenderer({
   }, [filePath, fileName, readOnly, tHardcodedUi, onSave]);
 
   // ── Discard changes (reload from disk) ────────────────────────────────
+  // The init effect reloads: from the bytes the viewer shows once the edits are dropped (a newer file, if one
+  // arrived meanwhile), and an init it supersedes is cancelled, its database closed.
   const handleDiscard = useCallback(() => {
-    if (dbRef.current) {
-      try {
-        dbRef.current.close();
-      } catch {
-        /* ignore */
-      }
-      dbRef.current = null;
-    }
     setHasUnsavedChanges(false);
     setDataVersion(0);
-    setTables([]);
-    setSelectedTable(null);
-    setIsLoading(true);
-    setError(null);
-    // Re-trigger the init effect by forcing a state change
-    // (The effect depends on filePath which hasn't changed,
-    //  so we use a key trick — but since we can't change key from inside,
-    //  we just re-run init inline)
-    (async () => {
-      try {
-        const blob = await readDatabaseBytes(filePath, bytes);
-        const arrayBuffer = await blob.arrayBuffer();
-        if (!arrayBuffer.byteLength) throw new Error('Empty file');
-
-        const initSqlJs = (await import('sql.js')).default;
-        const SQL = await initSqlJs({ locateFile: () => '/sql-wasm.wasm' });
-        const db = new SQL.Database(new Uint8Array(arrayBuffer));
-        dbRef.current = db;
-        refreshTableMeta();
-
-        const firstTable = tables[0]?.name;
-        if (firstTable) setSelectedTable(firstTable);
-        setDataVersion((v) => v + 1);
-        setIsLoading(false);
-        successToast(tHardcodedUi.raw('i18nComplete.text4daace56d920'));
-      } catch (e: unknown) {
-        setError((e as Error)?.message || 'Reload failed');
-        setIsLoading(false);
-      }
-    })();
-  }, [filePath, bytes, refreshTableMeta, tables, tHardcodedUi]);
+    setReloadKey((k) => k + 1);
+    successToast(tHardcodedUi.raw('i18nComplete.text4daace56d920'));
+  }, [tHardcodedUi]);
 
   // ── Filtered tables ───────────────────────────────────────────────────
   const filteredTables = useMemo(() => {

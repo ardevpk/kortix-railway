@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
  * Minimal file-content shape the renderer needs. Mirrors each feature's
@@ -197,4 +197,28 @@ export function useFileSource(): FileSource {
     throw new Error('useFileSource: a <FileSourceProvider> must wrap <FileContentRenderer>');
   }
   return ctx;
+}
+
+/**
+ * `current`, except while the viewer it feeds holds unsaved edits: then the
+ * source the draft was opened from. A source that swaps meanwhile (a computer
+ * that starts or stops: the Workspace Volume or the box) would remount the
+ * viewer, or reload its bytes and change where Save writes, and drop the
+ * edits. Pass the returned `onUnsavedChange` to the viewer.
+ */
+export function useHeldFileSource(
+  current: FileSource,
+  onUnsavedChange?: (unsaved: boolean) => void,
+): { source: FileSource; onUnsavedChange: (unsaved: boolean) => void } {
+  const [unsaved, setUnsaved] = useState(false);
+  const [held, setHeld] = useState(current);
+  if (!unsaved && held !== current) setHeld(current);
+  const report = useCallback(
+    (value: boolean) => {
+      setUnsaved(value);
+      onUnsavedChange?.(value);
+    },
+    [onUnsavedChange],
+  );
+  return { source: unsaved ? held : current, onUnsavedChange: report };
 }

@@ -271,7 +271,6 @@ export function FileContentRenderer({
     isNotFound, onMediaError,
   } = useFileContentState({
     filePath,
-    onUnsavedChange,
     onSaved,
     readOnly,
     markdownPreview,
@@ -311,6 +310,10 @@ export function FileContentRenderer({
     editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
   // The SQLite viewer's unsaved edits live in its own database in memory; it reports them here.
   const [databaseDirty, setDatabaseDirty] = useState(false);
+  const unsaved = hasUnsavedChanges || databaseDirty;
+  useEffect(() => {
+    onUnsavedChange?.(unsaved);
+  }, [unsaved, onUnsavedChange]);
   // While the grid or the database holds unsaved edits, a newer file (an agent's write, a background read) or a
   // Refresh does not replace it: it keeps the bytes it opened, and Save writes the edits on their version. Once
   // saved or discarded, the newest bytes show again.

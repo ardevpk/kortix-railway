@@ -29,6 +29,7 @@ import {
   isUsableIntrinsicSize,
 } from '../../../files/viewer';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
+import { useHeldFileSource } from '../../../files/viewer/file-source';
 import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
 import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
 import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
@@ -45,7 +46,7 @@ import {
   fileContentKeys,
   useFeatureFlag,
   useRuntimeConnectionStore,
-  } from '@kortix/sdk/react';
+} from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
@@ -338,8 +339,8 @@ export function FilePreview({
   // uses, and Save writes its bytes over the file in the session's computer.
   const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
-  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves once this file's text and bytes are read
-  // again, so the viewer shows what was saved, never an older cached version.
+  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves
+  // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
   const serverUrl = useFilesScope();
   // A computer that does not run while /workspace is its Workspace Volume: previews read the volume's bytes and save in place.
@@ -357,6 +358,11 @@ export function FilePreview({
       },
     }),
     [queryClient, serverUrl],
+  );
+  // While the viewer holds unsaved edits, the source they were opened from stays (a computer that starts or stops
+  // meanwhile would reload the bytes and change where Save writes).
+  const { source: richSource, onUnsavedChange } = useHeldFileSource(
+    fromVolume ? volumeFileSource : editWorkbook ? workbookFileSource : workspaceFileSource,
   );
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -423,7 +429,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={fromVolume ? volumeFileSource : editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={richSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -446,6 +452,7 @@ export function FilePreview({
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
+              onUnsavedChange={onUnsavedChange}
               editWorkbook={editWorkbook}
             />
           </PreviewFitProvider>

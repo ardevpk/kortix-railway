@@ -41,7 +41,7 @@ let mounts: Array<Record<string, unknown>> = [];
 let commits: Array<Record<string, unknown>> = [];
 /** What Platinum's diff from the head answers. */
 let diffChanges: Array<Record<string, unknown>> = [];
-let answer: (path: string, method: string, query: URLSearchParams) => Response | undefined = () => undefined;
+let answer: (path: string, method: string, query: URLSearchParams) => Response | Promise<Response> | undefined = () => undefined;
 let project: Awaited<ReturnType<typeof seedProject>>;
 let ownerSecret = '';
 let strangerSecret = '';
@@ -222,6 +222,40 @@ describe('session workspace volume', () => {
     expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
 
+  test('a box that runs: a read that begins while an older commit is in flight waits for a commit that started after it', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    let firstStarted = () => {};
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    let release = () => {};
+    const held = new Promise<Response>((resolve) => {
+      release = () => resolve(Response.json({ commit_id: 'vc_first' }));
+    });
+    let seen = 0;
+    answer = (path, method) => {
+      if (method !== 'POST' || !path.endsWith('/commit')) return undefined;
+      seen += 1;
+      if (seen > 1) return undefined;
+      firstStarted();
+      return held;
+    };
+    calls = [];
+    const first = call(ownerSecret, s, '/files?path=%2Fworkspace');
+    await started;
+    // The box writes now; then a read begins while the first commit (made before that write) is still in flight.
+    const second = call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    const order = calls.map((c) => `${c.method} ${c.path.replace(`kws-${s}`, 'kws')}`);
+    const commitsAt = order.flatMap((line, i) => (line === 'POST /v1/volumes/kws/commit' ? [i] : []));
+    expect(commitsAt).toHaveLength(2);
+    expect(order.indexOf('GET /v1/volumes/kws/files/content')).toBeGreaterThan(commitsAt[1]);
+  });
+
   test('a box that runs and whose writes cannot be committed: list and content refuse (503) instead of answering the older snapshot', async () => {
     const s = await volumeSession();
     await box(s, 'active');
@@ -357,7 +391,7 @@ describe('session workspace volume', () => {
     expect(calls.filter((c) => c.path.includes('/files'))).toEqual([]);
   });
 
-  test('the upload type policy applies: an executable is refused with 415', async () => {
+  test('the upload type policy applies: an executable is refused with 415, written or renamed to', async () => {
     const s = await volumeSession();
     const refused = await call(ownerSecret, s, `/files/content?${new URLSearchParams({ path: '/workspace/tool.exe' })}`, {
       method: 'PUT',
@@ -365,6 +399,9 @@ describe('session workspace volume', () => {
       headers: { 'content-type': 'application/octet-stream' },
     });
     expect(refused.status).toBe(415);
+    // A checked file is not renamed to a refused name either.
+    const renamed = await post(ownerSecret, s, '/files/move', { from: '/workspace/notes.txt', to: '/workspace/notes.exe' });
+    expect(renamed.status).toBe(415);
     expect(writes()).toEqual([]);
   });
 

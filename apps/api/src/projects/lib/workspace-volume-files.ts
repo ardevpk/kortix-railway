@@ -12,9 +12,9 @@
  * While a box runs, every read is from the volume too. A running box's writes
  * reach the volume only when it commits, so a read first commits them
  * (`POST /v1/volumes/:v/commit`, measured 345-461 ms; a file the box wrote a
- * moment before answered 404 without it and 200 after it, 5 of 5). Reads in
- * flight together share one commit (a list and the previews it opens); a read
- * that starts after it landed commits again, so it sees the box's newest
+ * moment before answered 404 without it and 200 after it, 5 of 5). Reads that
+ * start together share one commit (a list and the previews it opens); a read
+ * never joins a commit that started before it, so it sees the box's newest
  * writes (a reuse window served a box edit made just before the read stale).
  *
  * Writes stay with the running box, its one live copy: a write is refused with 409
@@ -176,22 +176,40 @@ function volumeOf(sessionId: string, sessionMetadata: unknown): WorkspaceVolume 
   return volume;
 }
 
-// replica-local: the commit in flight per volume, so reads that overlap on this
-// process share it; another process commits for its own reads.
-const commitsInFlight = new Map<string, Promise<void>>();
+// replica-local: per volume, the commit in flight (and when it started) and the
+// one queued after it, so reads that overlap on this process share commits;
+// another process commits for its own reads.
+type CommitSlot = { startedAt: number; running: Promise<void>; next?: Promise<void> };
+const commits = new Map<string, CommitSlot>();
+
+/** Start a commit of the volume; it is the one in flight until it settles. */
+function startCommit(volume: WorkspaceVolume): Promise<void> {
+  const slot: CommitSlot = { startedAt: performance.now(), running: commitVolume(storage(volume)) };
+  commits.set(volume.name, slot);
+  const clear = () => {
+    if (commits.get(volume.name) === slot) commits.delete(volume.name);
+  };
+  slot.running.then(clear, clear);
+  return slot.running;
+}
 
 /**
- * Commit a running box's writes so a read sees them, sharing a commit already
- * in flight. A commit that fails fails the read with its refusal (a 503): the
+ * Commit a running box's writes so a read sees them. The read waits for a
+ * commit that started after the read began: reads that start together share
+ * one, and a read that finds an older commit in flight (it may predate the
+ * box's newest write) joins the one queued after it, which every such read
+ * shares. A commit that fails fails the read with its refusal (a 503): the
  * volume's older snapshot is never answered as the current files.
  */
 async function freshen(sessionId: string, volume: WorkspaceVolume): Promise<void> {
+  const began = performance.now();
   if ((await readBoxState(sessionId)) !== 'running') return;
-  const inFlight = commitsInFlight.get(volume.name);
-  if (inFlight) return inFlight;
-  const done = commitVolume(storage(volume)).finally(() => commitsInFlight.delete(volume.name));
-  commitsInFlight.set(volume.name, done);
-  return done;
+  const slot = commits.get(volume.name);
+  if (!slot) return startCommit(volume);
+  if (slot.startedAt >= began) return slot.running;
+  const next = () => startCommit(volume);
+  slot.next ??= slot.running.then(next, next);
+  return slot.next;
 }
 
 /** The storage address: the volume in its region, outside the Files write fence (no drive row names it). */

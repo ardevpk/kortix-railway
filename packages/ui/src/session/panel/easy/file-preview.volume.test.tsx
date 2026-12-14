@@ -26,6 +26,17 @@ mock.module('../../../files/viewer/file-viewer', () => ({
     return null;
   },
 }));
+// A rich file (a database, a workbook) goes to the shared renderer: stubbed to see the source it reads and saves through.
+const { useFileSource } = await import('../../../files/viewer/file-source');
+const realRenderer = await import('../../../files/viewer/file-content-renderer');
+const rich: Array<{ source: string; onUnsavedChange?: (unsaved: boolean) => void }> = [];
+mock.module('../../../files/viewer/file-content-renderer', () => ({
+  ...realRenderer,
+  FileContentRenderer: (props: { onUnsavedChange?: (unsaved: boolean) => void }) => {
+    rich.push({ source: useFileSource().id, onUnsavedChange: props.onUnsavedChange });
+    return null;
+  },
+}));
 const { FilePreview } = await import('./file-preview');
 
 const win = new Window();
@@ -61,4 +72,26 @@ test('an HTML page of a computer that does not run renders from the bytes it rea
 
 test('while the computer runs (or without a volume), the preview server, as before', async () => {
   expect((await open('other'))?.bytesOnly).toBe(false);
+});
+
+test('a computer that starts while the viewer holds unsaved edits keeps the source they were opened from, until they are saved', async () => {
+  source = 'volume';
+  rich.length = 0;
+  const tree = () => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+      <FilePreview path="/workspace/data/notes.sqlite" name="notes.sqlite" shareContext={{ projectId: 'p1', sessionId: 's1' }} onClose={() => {}} />
+    </QueryClientProvider>
+  );
+  let view: ReturnType<typeof create> | null = null;
+  await act(async () => {
+    view = create(tree());
+  });
+  expect(rich.at(-1)?.source).toBe('sandbox-workspace-volume');
+  await act(async () => rich.at(-1)?.onUnsavedChange?.(true));
+  source = 'other';
+  await act(async () => view?.update(tree()));
+  expect(rich.at(-1)?.source).toBe('sandbox-workspace-volume');
+  await act(async () => rich.at(-1)?.onUnsavedChange?.(false));
+  expect(rich.at(-1)?.source).toBe('sandbox-workspace');
+  await act(async () => view?.unmount());
 });
