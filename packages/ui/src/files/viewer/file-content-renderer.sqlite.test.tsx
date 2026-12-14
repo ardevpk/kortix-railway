@@ -19,7 +19,8 @@ const host = (tag: string) =>
 mock.module('../../i18n', () => ({
   useTranslations: () => Object.assign((key: string) => key, { raw: (key: string) => key }),
 }));
-mock.module('ag-grid-react', () => ({ AgGridReact: host('grid') }));
+const Grid = host('grid');
+mock.module('ag-grid-react', () => ({ AgGridReact: Grid }));
 mock.module('../../hooks/use-is-dark', () => ({ useIsDark: () => false }));
 const toasts: string[] = [];
 mock.module('../../primitives/toast', () => ({
@@ -114,7 +115,7 @@ async function openViewer() {
     if (!view) throw new Error('Viewer not mounted');
     return view.root;
   };
-  const grid = () => root().findAll((node) => node.type === 'grid');
+  const grid = () => root().findAllByType(Grid);
   await settle(() => grid().length > 0);
   const button = (text: string) => {
     const found = root().findAll((node) => node.type === 'button' && (node.children.includes(text) || node.props.title === text));
@@ -123,7 +124,7 @@ async function openViewer() {
   };
   return {
     queryClient,
-    rows: () => grid()[0]?.props.rowData as Array<{ label: unknown }> | undefined,
+    rows: (): unknown => grid()[0]?.props.rowData,
     /** Run a mutation in the Query tab: the database now holds unsaved edits. */
     edit: async (sql: string) => {
       await act(async () => button('Query').props.onClick());
@@ -186,7 +187,7 @@ describe('a stopped session SQLite file with unsaved edits', () => {
 
       // Discard drops the edits and shows the file as it is now.
       await viewer.discard();
-      await viewer.settle(() => viewer.rows()?.[0]?.label === label(next()));
+      await viewer.settle(() => JSON.stringify(viewer.rows()) === JSON.stringify([{ id: 1, label: label(next()) }]));
       expect(viewer.rows()).toEqual([{ id: 1, label: label(next()) }]);
     } finally {
       await viewer.close();
@@ -219,7 +220,7 @@ describe('a stopped session SQLite file with unsaved edits', () => {
       storage.state.persisted = database('agent');
       storage.state.version = 2;
       await viewer.refetch();
-      await settle(() => viewer.rows()?.[0]?.label === 'agent');
+      await settle(() => JSON.stringify(viewer.rows()).includes('agent'));
       expect(viewer.rows()).toEqual([{ id: 1, label: 'agent' }]);
     } finally {
       await viewer.close();
