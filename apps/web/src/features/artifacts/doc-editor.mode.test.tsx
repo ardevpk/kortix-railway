@@ -130,9 +130,9 @@ test("a code block's controls follow the mode, and switching modes saves nothing
   const editor = await open('code', true);
   const languageField = () => editor.querySelector('.kx-code figcaption input') as HTMLInputElement | null;
   expect(languageField()).toBeNull();
-  await click(container.querySelectorAll('[role="tab"]')[1]!);
+  await click(editor.ownerDocument.querySelectorAll('[role="tab"]')[1]!);
   expect(languageField()?.value).toBe('ts');
-  await click(container.querySelectorAll('[role="tab"]')[0]!);
+  await click(editor.ownerDocument.querySelectorAll('[role="tab"]')[0]!);
   expect(languageField()).toBeNull();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
   expect(saved).toEqual([]);
