@@ -101,6 +101,8 @@ beforeAll(async () => {
     if (method === 'GET' && url.pathname.endsWith('/commits')) return Response.json({ commits });
     if (method === 'GET' && url.pathname.endsWith('/diff')) return Response.json({ changes: diffChanges, next_cursor: null });
     if (method === 'PUT') return Response.json({ path: url.searchParams.get('path'), size: body.length, version: 'v2' });
+    // A commit takes a few hundred milliseconds on Platinum (measured 345-461 ms).
+    if (method === 'POST' && url.pathname.endsWith('/commit')) return new Promise<Response>((resolve) => setTimeout(() => resolve(Response.json({ commit_id: 'vc_commit' })), 300));
     return Response.json({});
   }) as typeof fetch;
 
@@ -201,6 +203,23 @@ describe('session workspace volume', () => {
     expect(read.headers.get('x-content-type-options')).toBe('nosniff');
     expect(read.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''page.html");
     expect(read.headers.get('etag')).toBe('"v1"');
+  });
+
+  test('a box that runs: a read commits its writes first, reads together share one commit, a stopped box is read without one', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    calls = [];
+    await Promise.all([call(ownerSecret, s, '/files?path=%2Fworkspace'), call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Fa.txt')]);
+    const order = calls.map((c) => `${c.method} ${c.path.replace(`kws-${s}`, 'kws')}`);
+    expect(order.filter((l) => l === 'POST /v1/volumes/kws/commit')).toHaveLength(1);
+    expect(order.indexOf('POST /v1/volumes/kws/commit')).toBe(0);
+    expect(order.slice(1).sort()).toEqual(['GET /v1/volumes/kws/files', 'GET /v1/volumes/kws/files/content'].sort());
+
+    const stopped = await volumeSession();
+    await box(stopped, 'stopped');
+    calls = [];
+    await call(ownerSecret, stopped, '/files?path=%2Fworkspace');
+    expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
 
   test('a write while a box starts or runs is refused, and Platinum gets no write', async () => {

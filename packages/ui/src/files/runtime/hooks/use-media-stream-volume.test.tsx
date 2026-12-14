@@ -12,7 +12,13 @@ import type { MediaStreamResult } from '../../viewer/file-source';
 
 let source: 'volume' | 'pending' | 'other' = 'volume';
 mock.module('./use-server-health', () => ({ useServerHealth: () => ({ parked: true }), useCurrentProject: () => ({}) }));
-mock.module('../../../internal/files/session-workspace-volume', () => ({ useWorkspaceVolumeSource: () => source }));
+let askedWhileRunning: boolean | undefined;
+mock.module('../../../internal/files/session-workspace-volume', () => ({
+  useWorkspaceVolumeSource: (_parked: boolean, opts?: { whileRunning?: boolean }) => {
+    askedWhileRunning = opts?.whileRunning;
+    return source;
+  },
+}));
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
@@ -44,6 +50,8 @@ function render(): MediaStreamResult | null {
 test('parked, the volume holds /workspace: no stream from the box, the Blob read plays it', () => {
   source = 'volume';
   expect(render()).toMatchObject({ active: false, url: null });
+  // Asked whatever `parked` says: a stop the page did not make leaves it false.
+  expect(askedWhileRunning).toBe(true);
 });
 
 test('parked, no volume (or not known yet): the stream waits for the box as before', () => {

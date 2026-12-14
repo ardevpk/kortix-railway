@@ -63,17 +63,23 @@ function workspaceVolumeQuery(projectId: string, sessionId: string) {
   };
 }
 
-/** The open session's volume, if it has one; null: the box path, as before. */
+/**
+ * The open session's volume state; null: no session view, or a session that
+ * keeps its files on its box (404 `no_workspace_volume`). Any other failure
+ * (an outage, a 503) throws: it says nothing about whether a volume exists.
+ */
 async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { box: string; writable: boolean }) | null> {
   const scope = sessionFilesScope();
   if (!scope) return null;
   const { projectId, sessionId, queryClient } = scope;
   try {
     const volume = await queryClient.fetchQuery({ ...workspaceVolumeQuery(projectId, sessionId), ...(fresh ? { staleTime: 0 } : {}) });
+    // Only a volume view names the mount; any other answer is no volume to read or write.
+    if (volume.mount !== '/workspace') return null;
     return { projectId, sessionId, box: volume.box, writable: volume.writable === true };
-  } catch {
-    // No volume (a session that keeps its files on its box) or no answer: the box path.
-    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
   }
 }
 
@@ -111,22 +117,26 @@ export function useWorkspaceVolumeSource(parked: boolean, opts: { whileRunning?:
   return parked && query.isPending ? 'pending' : 'other';
 }
 
-/** The volume to read `filePath` from, or null: read through the box. `fresh` asks again instead of the state of the last 5 s. */
-export async function volumeForRead(filePath: string, fresh = false): Promise<SessionWorkspaceVolume | null> {
+/**
+ * The volume to read `filePath` from, whatever the computer does (a running
+ * computer's writes are committed by the API before the read), or null: read
+ * through the box (a path outside /workspace, a session without a volume, no
+ * answer about it). A read never wakes the box, so an unanswered lookup reads it.
+ */
+export async function volumeForRead(filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
-  const volume = await openVolume(fresh);
-  return volume && offline(volume.box) ? volume : null;
+  return openVolume(false).catch(() => null);
 }
 
 /**
- * `owner`'s volume to read `filePath` from, or null: its computer runs, it has
- * no volume, or the path is outside /workspace. For a session other than the
- * open one (an embedded preview), asked on every read.
+ * `owner`'s volume to read `filePath` from, whatever its computer does, or
+ * null: it has no volume, no answer, or the path is outside /workspace. For a
+ * session other than the open one (an embedded preview), asked on every read.
  */
 export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
   try {
-    return offline((await getWorkspaceVolume(owner.projectId, owner.sessionId)).box) ? owner : null;
+    return (await getWorkspaceVolume(owner.projectId, owner.sessionId)).mount === '/workspace' ? owner : null;
   } catch {
     return null;
   }
@@ -134,7 +144,7 @@ export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath
 
 /**
  * Where a write of `filePath` goes, asked fresh: `box` while the computer runs
- * (or for a path outside /workspace, a session without a volume, no answer),
+ * (or for a path outside /workspace, a session without a volume),
  * the volume while it takes writes, and `busy` while the computer does not run
  * and the volume does not take writes yet (its last writes are not merged, or
  * a `git` volume that a stopped box mounts). A write through the box then would
@@ -142,9 +152,21 @@ export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath
  */
 export async function volumeForWrite(filePath: string): Promise<SessionWorkspaceVolume | 'box' | 'busy'> {
   if (!workspaceVolumePath(filePath)) return 'box';
+  // A lookup that fails throws: it does not say the session has no volume, and a box write could wake it.
   const volume = await openVolume(true);
   if (!volume || !offline(volume.box)) return 'box';
   return volume.writable ? volume : 'busy';
+}
+
+/** A write the volume cannot carry in one request (over 64 MiB) while the computer does not run: refused, nothing woke. */
+export class WorkspaceVolumeTooLargeError extends ApiError {
+  constructor() {
+    super('Files over 64 MB can’t be added while the computer is stopped. Restart the session to add this file.', {
+      status: 413,
+      code: 'workspace_volume_too_large',
+    });
+    this.name = 'WorkspaceVolumeTooLargeError';
+  }
 }
 
 /** A write refused while the computer is stopped and its volume does not take writes yet: nothing changed and nothing woke. */

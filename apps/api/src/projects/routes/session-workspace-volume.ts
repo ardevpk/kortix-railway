@@ -139,7 +139,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'get',
       path: `${base}/files`,
-      ...meta('sessions.workspace_volume.files.list', 'List a folder of the Workspace Volume', 'One folder level, folders first. `path` is a box path (`/workspace/src`) or relative to /workspace. Never starts a box.'),
+      ...meta('sessions.workspace_volume.files.list', 'List a folder of the Workspace Volume', 'One folder level, folders first. `path` is a box path (`/workspace/src`) or relative to /workspace. While a box runs, its writes are committed to the volume first, so the listing is current. Never starts a box.'),
       request: { params: Params, query: z.object({ path: z.string().optional() }) },
       responses: { 200: json(z.object({ entries: z.array(EntrySchema) }), 'Folder entries'), ...ERRORS },
     }),
@@ -159,7 +159,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'get',
       path: `${base}/files/content`,
-      ...meta('sessions.workspace_volume.files.content.get', 'Download a file of the Workspace Volume', 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. Never starts a box.'),
+      ...meta('sessions.workspace_volume.files.content.get', 'Download a file of the Workspace Volume', 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. While a box runs, its writes are committed to the volume first. Never starts a box.'),
       request: { params: Params, query: z.object({ path: z.string(), download: z.string().optional() }) },
       responses: {
         200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },

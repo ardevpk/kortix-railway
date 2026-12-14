@@ -9,9 +9,15 @@
  * its writes to the volume when it stops (measured on Platinum, 2026-12-14:
  * a file the box wrote just before the stop read back at once).
  *
- * A running box is the volume's live copy: its writes reach the volume some
- * seconds later. So a client reads and writes through the box while one runs,
- * and here only while none does. A write is refused with 409
+ * While a box runs, every read is from the volume too. A running box's writes
+ * reach the volume only when it commits, so a read first commits them
+ * (`POST /v1/volumes/:v/commit`, measured 345-461 ms; a file the box wrote a
+ * moment before answered 404 without it and 200 after it, 5 of 5). Reads in
+ * flight together share one commit (a list and the previews it opens); a read
+ * that starts after it landed commits again, so it sees the box's newest
+ * writes (a reuse window served a box edit made just before the read stale).
+ *
+ * Writes stay with the running box, its one live copy: a write is refused with 409
  * `workspace_volume_mounted` unless all of these hold:
  * - no box of the session is starting or running (`session_sandboxes`);
  * - Platinum counts no live mount of the volume;
@@ -37,6 +43,7 @@ import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 
 import {
+  commitVolume,
   DriveStorageError,
   type DriveVolume,
   getDriveVolume,
@@ -169,6 +176,26 @@ function volumeOf(sessionId: string, sessionMetadata: unknown): WorkspaceVolume 
   return volume;
 }
 
+// replica-local: the commit in flight per volume, so reads that overlap on this
+// process share it; another process commits for its own reads.
+const commitsInFlight = new Map<string, Promise<void>>();
+
+/**
+ * Commit a running box's writes so a read sees them, sharing a commit already
+ * in flight. A commit that fails leaves the read on what the volume holds: it
+ * never fails the read.
+ */
+async function freshen(sessionId: string, volume: WorkspaceVolume): Promise<void> {
+  if ((await readBoxState(sessionId)) !== 'running') return;
+  const inFlight = commitsInFlight.get(volume.name);
+  if (inFlight) return inFlight;
+  const done = commitVolume(storage(volume))
+    .catch(() => undefined)
+    .finally(() => commitsInFlight.delete(volume.name));
+  commitsInFlight.set(volume.name, done);
+  return done;
+}
+
 /** The storage address: the volume in its region, outside the Files write fence (no drive row names it). */
 function storage(volume: WorkspaceVolume): DriveVolume {
   return { name: volume.name, region: volume.location, unfenced: true };
@@ -232,6 +259,7 @@ const LIST_TIMEOUT_MS = 30_000;
 export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined): Promise<WorkspaceFileEntry[]> {
   const volume = volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: true });
+  await freshen(sessionId, volume);
   let entries;
   try {
     // A signal skips the Files listing memo: a box that stopped a moment ago saved files a memoized listing lacks.
@@ -256,6 +284,7 @@ export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unk
 export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, range?: string): Promise<{ path: string; response: Response }> {
   const volume = volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: false });
+  await freshen(sessionId, volume);
   return { path, response: await readVolumeFile(storage(volume), path, range) };
 }
 

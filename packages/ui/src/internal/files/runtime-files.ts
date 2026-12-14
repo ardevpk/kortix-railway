@@ -25,6 +25,7 @@ import {
   volumeForRead,
   volumeForWrite,
   WorkspaceVolumeBusyError,
+  WorkspaceVolumeTooLargeError,
   writeVolumeFile,
 } from './session-workspace-volume';
 import {
@@ -35,7 +36,6 @@ import {
   FileExistsError,
   type FileNode,
   isInternalLocalhostUrl,
-  isRuntimeStartingError,
   listFiles as listSandboxFiles,
   mkdir as mkdirSandbox,
   readBlob as readSandboxBlob,
@@ -87,13 +87,14 @@ const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
  * ({@link WorkspaceVolumeBusyError}): a write through the box would wake it.
  * A volume write the API refuses because the computer started meanwhile goes
  * through the box; one it refuses for any other state refuses the same way.
- * `write` null: the volume cannot carry this write (too large), so the box.
+ * `write` null: the volume cannot carry this write (over 64 MiB): the box
+ * while it runs, else refused ({@link WorkspaceVolumeTooLargeError}).
  */
 async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: () => Promise<T>): Promise<T> {
-  if (!write) return box();
   const target = await volumeForWrite(path);
   if (target === 'box') return box();
   if (target === 'busy') throw new WorkspaceVolumeBusyError();
+  if (!write) throw new WorkspaceVolumeTooLargeError();
   try {
     return await write(target);
   } catch (error) {
@@ -104,21 +105,15 @@ async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspace
 }
 
 /**
- * Read through the volume while no computer runs, else through the box. A box
- * that answers "not ready" stopped since the last look: ask again, and read
- * the volume when no computer runs now. An explicit `baseUrl` reads that box.
+ * Read through the session's Workspace Volume, whatever its computer does: the
+ * API commits a running computer's writes before the read. Through the box only
+ * for a path outside /workspace, a session without a volume, or no answer about
+ * it. An explicit `baseUrl` reads that box.
  */
 async function readVia<T>(path: string, baseUrl: string | undefined, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
   if (baseUrl) return fromBox();
   const volume = await volumeForRead(path);
-  if (volume) return fromVolume(volume);
-  try {
-    return await fromBox();
-  } catch (error) {
-    const stopped = isRuntimeStartingError(error) ? await volumeForRead(path, true) : null;
-    if (!stopped) throw error;
-    return fromVolume(stopped);
-  }
+  return volume ? fromVolume(volume) : fromBox();
 }
 
 /** One folder level. */

@@ -53,7 +53,8 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
 export function useMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
   const { parked } = useServerHealth();
-  const fromVolume = useWorkspaceVolumeSource(parked) === 'volume';
+  // The volume's own state decides, also for a stop the page did not make (`parked` still false).
+  const fromVolume = useWorkspaceVolumeSource(parked, { whileRunning: true }) === 'volume';
   const [failed, setFailed] = useState<string | null>(null);
   const address =
     filePath && serverUrl && !fromVolume && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath)
