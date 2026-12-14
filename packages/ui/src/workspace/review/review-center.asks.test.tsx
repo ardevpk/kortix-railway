@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { SessionAsk } from '@kortix/sdk';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const win = new Window();
 Object.assign(globalThis, {
@@ -210,6 +211,37 @@ test("a person's access request, which no session carries, shows at the top of N
       ),
     );
     expect(host.querySelector('[data-testid="access-requests"]')?.textContent).toBe('1 access request');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+test('in the swipe view, a link to an ask that is gone opens the questions stack, not a review card', async () => {
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider>
+            <TestUiHost searchParams={new URLSearchParams({ id: 'question:already-answered' }).toString()}>
+              <ReviewCenter
+                initialItems={[approval]}
+                sessionAsks={[]}
+                deckEnabled
+                defaultView="cards"
+                needsYouDeck={({ paused }) => <div data-testid="asks-deck">{paused ? 'paused' : 'shown'}</div>}
+              />
+            </TestUiHost>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    // The asks deck itself says the linked ask is no longer open (ask-deck.test.tsx).
+    expect(host.querySelector('[data-testid="asks-deck"]')?.textContent).toBe('shown');
   } finally {
     act(() => root.unmount());
     host.remove();

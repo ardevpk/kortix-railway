@@ -211,6 +211,73 @@ test('selecting an inbox ask opens its card instead of the oldest card', async (
   }
 });
 
+describe('a Review link names one exact ask', () => {
+  const decisionButtons = (renderer: ReactTestRenderer) =>
+    renderer.root.findAllByType('button').map(text).filter((label) => label === 'Allow' || label === 'Deny');
+
+  test('a link to an ask that is gone shows it is unavailable, never another ask', async () => {
+    asks = [accessAsk];
+    const current: { id?: string | null } = {};
+    let cleared = 0;
+    const renderer = await mountDeck({
+      selectedAskId: 'question:already-resolved',
+      onCurrentAskChange: (id) => { current.id = id; },
+      onClearSelection: () => { cleared += 1; },
+    });
+    try {
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(text(renderer.root)).not.toContain('Invoice check');
+      expect(decisionButtons(renderer)).toEqual([]);
+      expect(current.id).toBe(null);
+      const showAll = renderer.root.findAllByType('button').find((node) => text(node) === 'Show what waits on you');
+      if (!showAll) throw new Error('Missing Show what waits on you');
+      await act(async () => showAll.props.onClick());
+      expect(cleared).toBe(1);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('the linked ask answered elsewhere (gone on a poll) turns unavailable, not into the next ask', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    const client = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <AskDeck projectId="project-1" selectedAskId="access:a2" />
+      </QueryClientProvider>
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(tree()); });
+    try {
+      expect(text(renderer.root)).toContain('Report check');
+      asks = [accessAsk];
+      await act(async () => renderer.update(tree()));
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(text(renderer.root)).not.toContain('Invoice check');
+      expect(decisionButtons(renderer)).toEqual([]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('deciding the linked ask here moves on to the next card, not to unavailable', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    // The host clears the link a beat later; until then the deck still gets the decided id.
+    const renderer = await mountDeck({ selectedAskId: 'access:a2', onClearSelection: () => undefined });
+    try {
+      const allow = renderer.root.findAllByType('button').find((node) => text(node) === 'Allow');
+      if (!allow) throw new Error('Missing Allow');
+      await act(async () => allow.props.onClick());
+      expect(text(renderer.root)).toContain('Invoice check');
+      expect(text(renderer.root)).not.toContain('This request is no longer open');
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+});
+
 test('a staged answer hides its inbox row until Undo restores it', async () => {
   asks = [accessAsk];
   let hidden: ReadonlySet<string> = new Set();

@@ -54,7 +54,7 @@ import {
   isApprovalExpiredError,
   itemDeepLink,
 } from '../../../workspace/review/review-actions';
-import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
+import { DECK_KINDS, deckOrder, isAskLink } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
 
 const AskDeck = lazy(() =>
@@ -94,8 +94,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const [currentAskId, setCurrentAskId] = useState<string | null>(null);
   const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
   const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
-  const deckShows =
-    asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -121,7 +119,11 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const idParam = search?.get('id') ?? null;
   // An ask's Review link (`?id=question:…`) opens its card in the deck. An
   // ask is not a review item: it has no by-id read.
-  const askParam = idParam && [...DECK_KINDS].some((kind) => idParam.startsWith(`${kind}:`)) ? idParam : null;
+  const askParam = isAskLink(idParam) ? idParam : null;
+  // A link to an ask shows the deck even when no ask is open: the deck says
+  // the linked one is no longer open instead of showing nothing.
+  const deckShows =
+    Boolean(askParam) || asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const linkedMissing = Boolean(
     idParam && !askParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
   );

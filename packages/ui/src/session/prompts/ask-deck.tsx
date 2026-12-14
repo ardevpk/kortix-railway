@@ -23,7 +23,7 @@
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, KeyIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { CheckIcon, KeyIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
@@ -107,7 +107,11 @@ export function AskDeck({
     () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden),
     [data, skipped, hidden],
   );
-  const current = deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null;
+  // A Review link names one exact ask. Once that ask is answered elsewhere,
+  // expired or out of the viewer's reach, say so: never draw another ask in
+  // its place. One decided here moves on while the host clears the link.
+  const linkGone = Boolean(selectedAskId && !hidden.has(selectedAskId) && !deck.some((ask) => ask.id === selectedAskId));
+  const current = linkGone ? null : (deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null);
   // The count names everything that waits in Review, not only these cards:
   // the review items (connector approvals, change requests) that need the
   // viewer sit in the inbox list beside the deck.
@@ -214,6 +218,22 @@ export function AskDeck({
           <Button variant="outline" onClick={() => void refetch()}>
             {t('retry')}
           </Button>
+        }
+      />
+    );
+  }
+  if (linkGone) {
+    return (
+      <EmptyState
+        icon={LinkBreakIcon}
+        title={t('unavailableTitle')}
+        description={t('unavailableDescription')}
+        action={
+          onClearSelection ? (
+            <Button variant="outline" onClick={onClearSelection}>
+              {t('showAll')}
+            </Button>
+          ) : undefined
         }
       />
     );

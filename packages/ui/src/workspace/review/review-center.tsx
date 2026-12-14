@@ -100,6 +100,7 @@ import {
   resolveBulkOutcome,
 } from './review-actions';
 import { reviewItemLink } from '../../lib/routes';
+import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -913,13 +914,13 @@ export function ReviewCenter({
     () => filterItems(items, segment, kindFilter, deferredQuery, sessionFilter),
     [items, segment, kindFilter, deferredQuery, sessionFilter],
   );
-  // Reviews first; questions when no review waits or the link names an ask,
-  // until the viewer picks. With no questions there is no switch: the deck is
-  // the reviews.
+  // Reviews first; questions when no review waits or the link names an ask
+  // (open or gone: the asks deck says when it is gone), until the viewer
+  // picks. With no questions and no ask link the deck is the reviews.
   const deckTab =
-    sessionAsks.length === 0
+    sessionAsks.length === 0 && !isAskLink(idParam)
       ? 'reviews'
-      : (deckTabChoice ?? (visible.length === 0 || sessionAsks.some((ask) => ask.id === idParam) ? 'questions' : 'reviews'));
+      : (deckTabChoice ?? (visible.length === 0 || isAskLink(idParam) ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
   const loadNext = loadMore && !loadMore.isLoading && !loadMore.isError ? loadMore.onLoadMore : null;
   useEffect(() => {
