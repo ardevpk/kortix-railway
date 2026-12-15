@@ -23,7 +23,7 @@ export default function WorkingSessionPage() {
 
   return (
     <PageFrame>
-      <section className="mx-auto grid max-w-7xl items-center gap-6 px-8 pt-24 pb-10 sm:px-12 sm:pt-36 sm:pb-16 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-4 lg:pt-40 lg:pb-20">
+      <section className="mx-auto grid max-w-7xl items-center gap-6 px-8 pt-24 pb-10 sm:px-12 sm:pt-36 sm:pb-16 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-4 lg:px-28 lg:pt-40 lg:pb-20">
         <div className="flex min-w-0 flex-col items-start gap-5 sm:gap-7">
           <h1 className="text-foreground max-w-3xl text-5xl leading-[0.98] font-medium tracking-tighter text-balance sm:text-7xl xl:text-8xl">
             {t('title')}
@@ -76,7 +76,7 @@ export default function WorkingSessionPage() {
       </section>
 
       <section className="border-border border-y">
-        <div className="mx-auto flex max-w-7xl flex-col gap-8 px-8 py-10 sm:px-12 sm:py-14">
+        <div className="mx-auto flex max-w-7xl flex-col gap-8 px-8 py-10 sm:px-12 sm:py-14 lg:px-28">
           <h2 className="text-foreground text-3xl leading-tight font-medium tracking-tight sm:text-4xl">
             {t('processTitle')}
           </h2>
@@ -93,7 +93,7 @@ export default function WorkingSessionPage() {
         </div>
       </section>
 
-      <section className="mx-auto grid max-w-7xl gap-6 px-8 py-12 sm:px-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
+      <section className="mx-auto grid max-w-7xl gap-6 px-8 py-12 sm:px-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16 lg:px-28">
         <h2 className="text-foreground text-2xl font-medium tracking-tight sm:text-3xl">
           {t('faqTitle')}
         </h2>
