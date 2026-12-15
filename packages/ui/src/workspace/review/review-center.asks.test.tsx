@@ -300,6 +300,63 @@ test('in the swipe view, a new ask link opens the questions stack over an earlie
   }
 });
 
+test('an ask link opened from Waiting or Done goes back to Needs you, where its deck is', async () => {
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  // The connected page owns the segment (a server filter), as here.
+  function Page({ searchParams }: { searchParams: string }) {
+    const [segment, setSegment] = React.useState<'needs_you' | 'waiting' | 'done'>('needs_you');
+    return (
+      <TestUiHost searchParams={searchParams}>
+        <ReviewCenter
+          initialItems={[approval]}
+          sessionAsks={[ask]}
+          segment={segment}
+          onSegmentChange={setSegment}
+          needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
+        />
+      </TestUiHost>
+    );
+  }
+  const render = (searchParams: string) =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlTestProvider>
+          <Page searchParams={searchParams} />
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+  const pick = (label: string) => {
+    const tab = [...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent?.startsWith(label));
+    if (!tab) throw new Error(`Missing tab ${label}`);
+    // Tabs activate on mousedown.
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  };
+  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
+  const segment = () => host.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  try {
+    await act(async () => render(''));
+    expect(deck()).toBe('shown');
+    for (const [away, id] of [['Done', ask.id], ['Waiting', 'question:synthetic-answered']]) {
+      await act(async () => pick(away));
+      expect(deck()).toBeUndefined();
+      // A new ask link, in the same page.
+      await act(async () => render(new URLSearchParams({ id }).toString()));
+      expect(segment()).toStartWith('Needs you');
+      expect(deck()).toBe('shown');
+    }
+    // The viewer can still leave Needs you while the link stays.
+    await act(async () => pick('Done'));
+    expect(segment()).toStartWith('Done');
+    expect(deck()).toBeUndefined();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
 function renderRequests(viewerId: string) {
   const client = new QueryClient();
   client.setQueryData(qk.project.grantRequests('workspace'), {

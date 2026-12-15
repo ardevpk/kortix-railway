@@ -924,6 +924,12 @@ export function ReviewCenter({
     setTabLink(idParam);
     if (isAskLink(idParam)) setDeckTab('questions');
   }
+  // Asks wait in Needs you: a new ask link opened from Waiting or Done goes
+  // there; the viewer can still leave after. The segment may be the host's
+  // (`onSegmentChange`, a state setter), so not in render.
+  useEffect(() => {
+    if (isAskLink(idParam)) setSegment('needs_you');
+  }, [idParam, setSegment]);
   const deckTab =
     sessionAsks.length === 0 && !isAskLink(idParam)
       ? 'reviews'
