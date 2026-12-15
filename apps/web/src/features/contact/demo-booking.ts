@@ -2,6 +2,9 @@
 export const SALES_BOOKING_URL = 'https://cal.com/team/kortix/intro';
 export const SALES_BOOKING_LINK = new URL(SALES_BOOKING_URL).pathname.slice(1);
 
+/** The address check the email step and the intake form share. */
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /** The fields of Cal.com's `bookingSuccessfulV2` embed event that we read. */
 export interface CalBooking {
   uid?: string;

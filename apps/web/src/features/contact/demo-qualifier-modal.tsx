@@ -34,6 +34,7 @@ import { Textarea } from '@kortix/ui/textarea';
 import Link from 'next/link';
 
 import {
+  EMAIL_RE,
   formatBookedSlot,
   SALES_BOOKING_LINK,
   SALES_BOOKING_URL,
@@ -49,7 +50,6 @@ const FULL_SCREEN_DIALOG =
   'bg-background! flex h-dvh w-full max-w-none flex-col gap-0 space-y-0 overflow-y-auto rounded-none! border-0 p-0 lg:inset-0 lg:h-dvh lg:max-w-none lg:translate-x-0 lg:translate-y-0';
 type CompanySize = (typeof COMPANY_SIZES)[number];
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The fields the form checks, in the order they appear (the first error takes focus). */
 type FieldKey = 'name' | 'company' | 'email' | 'goal';

@@ -8,6 +8,7 @@ import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { track } from '@/lib/track';
 
+import { EMAIL_RE } from './demo-booking';
 import { DemoQualifierModal } from './demo-qualifier-modal';
 import { useWorkingSessionCopy } from './working-session-copy';
 
@@ -39,7 +40,7 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
           event.preventDefault();
           const input = emailInput.current;
           if (!input) return;
-          if (!input.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+          if (!input.validity.valid || !EMAIL_RE.test(email.trim())) {
             setError(true);
             input.focus();
             return;
