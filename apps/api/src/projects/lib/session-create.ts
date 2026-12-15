@@ -143,7 +143,7 @@ import {
   findColleagueAccessAllow,
   parseColleagueAccess,
 } from './colleague-access';
-import { surfaceSessionIdOf } from './session-asks';
+import { askReviewUrl, surfaceSessionIdOf } from './session-asks';
 import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
@@ -945,6 +945,7 @@ async function resolveColleagueAccessApproval(params: {
         error: colleagueAccessPendingText(access),
         code: COLLEAGUE_ACCESS_APPROVAL_REQUIRED,
         ask_id: `access:${ask.id}`,
+        review_url: askReviewUrl(projectId, `access:${ask.id}`),
         connectors: access.connectors,
         secrets: access.secrets,
       },
