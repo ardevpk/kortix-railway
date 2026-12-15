@@ -223,6 +223,11 @@ export interface FileContentRendererProps {
    */
   showCaption?: boolean;
   /**
+   * Draw the file alone, with no viewer toolbar (PDF, DOCX, XLSX, CSV): a
+   * thumbnail of the file, such as a Review output tile.
+   */
+  compact?: boolean;
+  /**
    * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
    * through the source. Only for a host whose source keeps written bytes
    * intact (a sandbox upload, not a text commit) and only while the artifact
@@ -255,6 +260,7 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  compact = false,
   editWorkbook = false,
 }: FileContentRendererProps) {
   const {
@@ -511,6 +517,7 @@ export function FileContentRenderer({
                 fitOnOpen={fitOnOpen}
                 findText={findText}
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -523,6 +530,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -548,6 +556,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
                 {...(workbookEditable ? { onSave: saveWorkbook, onUnsavedChange: setHasUnsavedChanges } : {})}
               />
             </Suspense>
@@ -576,6 +585,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
