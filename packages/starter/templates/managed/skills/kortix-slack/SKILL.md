@@ -9,7 +9,7 @@ description: "Load to connect Slack, handle Slack-triggered turns, bind reply th
 Slack mentions and replies from the thread starter open turns here. Posts use your agent's name and face; never sign "Kortix". The `slack` CLI uses server-side connector credentials. No sandbox token or MCP/HTTP workaround is needed.
 
 - `slack step "..."`: update the live plan. Progress goes here, never into messages.
-- `slack send "..."`: finalize the answer. Without it, the platform posts your last message. A turn started by another session's report or a subagent edits its previous status post in place while that post is the newest in the thread. If a report adds nothing for the person, end with no text.
+- `slack send "..."`: explicitly deliver the answer. Final session text is never posted to Slack, including after another session's report or a subagent finishes. If a report adds nothing for the person, don't send. Use `--channel <id> --thread <ts>` when you need to name the destination explicitly.
 
 Write like a busy senior teammate. Every message costs the reader a notification: post a result, a failure or a decision you need, never "still working", "checking X", "nothing new" or a repeat of an earlier message. Keep sessions, workers, subagents, pauses, ownership and tool calls out of the thread unless the person asked. Ask a question once. Only the newest post carries the "Switch agent" and "Open in Kortix" buttons: never add your own link to the session.
 
@@ -84,7 +84,7 @@ A failed relay exits 1 with `{"ok":false,"code":"STEP_NOT_RELAYED","reason":"<wh
 
 Never assume failed steps were seen. After `slack send`, steps fail nonzero with `reason: turn_finalized`.
 
-The plan is edited in place, with no live-run idle timeout. Only an ENDED run without a delivered answer for 30 minutes shows "This run ended without a reply." Never run heartbeat loops. Narrate slow work in phases, not ten calls in two seconds.
+The plan is edited in place, with no live-run idle timeout. A normal end closes an existing plan and clears the working reaction without posting a reply. If the end never reaches Slack, the stale-turn sweep can show "This run ended without a reply." Never run heartbeat loops.
 </live-stream>
 
 <final-answer>

@@ -458,29 +458,24 @@ describe('relayTurnEnd', () => {
     expect(calls('removeReaction').length).toBe(1);
   });
 
-  test('idle with the final text posts it when the agent sent no reply, and marks the message ✅', async () => {
+  test('confirmed idle on a fresh turn clears the working reaction without posting', async () => {
     dbResults = [
-      [streamRow({ messageTs: null, steps: [] })], // loadTurn
+      [streamRow({ messageTs: null, steps: [], expiresAt: new Date(Date.now() + 15 * 60 * 1000) })],
       [{ sessionId: 'sess-1' }], // claimFinalize
       [], // deleteTurn
     ];
 
-    const ok = await relayTurnEnd('sess-1', 'idle', undefined, { finalText: 'The **deploy** is green.' });
-    expect(ok).toBe(true);
-    expect(calls('postBlocks').map((c) => c.args[2])).toEqual(['The *deploy* is green.']);
-    expect(calls('addReaction').map((c) => c.args[3])).toEqual(['white_check_mark']);
-    expect(calls('removeReaction').length).toBe(1);
+    expect(await relayTurnEnd('sess-1', 'idle', undefined, { confirmed: true })).toBe(true);
+    expect(calls('postBlocks')).toEqual([]);
+    expect(calls('postMessage')).toEqual([]);
+    expect(calls('addReaction')).toEqual([]);
+    expect(calls('removeReaction')).toHaveLength(1);
+    expect(dbWrites).toContainEqual({ op: 'delete' });
   });
 
-  test('idle with the final text on a fresh turn posts at once, not after the replay window', async () => {
-    dbResults = [
-      [streamRow({ messageTs: null, steps: [], expiresAt: new Date(Date.now() + 15 * 60 * 1000) })], // loadTurn: active now
-      [{ sessionId: 'sess-1' }], // claimFinalize
-      [], // deleteTurn
-    ];
-
-    expect(await relayTurnEnd('sess-1', 'idle', undefined, { finalText: 'hi' })).toBe(true);
-    expect(calls('postBlocks').map((c) => c.args[2])).toEqual(['hi']);
+  test('a background end with no live Slack turn does not talk to Slack', async () => {
+    expect(await relayTurnEnd('sess-1', 'idle', undefined, { confirmed: true })).toBe(false);
+    expect(slackCalls).toEqual([]);
   });
 
   test('error close on a turn with no plan message posts failure copy + session footer', async () => {
