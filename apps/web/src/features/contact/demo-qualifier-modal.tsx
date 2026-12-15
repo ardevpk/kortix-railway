@@ -40,8 +40,6 @@ import {
   subscribeBookingSuccess,
   subscribeCalendarLoad,
   type CalBooking,
-  type CalEventApi,
-  type CalLoadEventApi,
 } from './demo-booking';
 import { useWorkingSessionCopy } from './working-session-copy';
 
@@ -214,11 +212,11 @@ export function DemoQualifierModal({
       .then((cal) => {
         if (cancelled) return;
         cal('ui', { hideEventTypeDetails: false, layout: 'month_view' });
-        const clearLoad = subscribeCalendarLoad(cal as unknown as CalLoadEventApi, (state) => {
+        const clearLoad = subscribeCalendarLoad(cal, (state) => {
           window.clearTimeout(timer);
           setCalendarState(state);
         });
-        const clearBooking = subscribeBookingSuccess(cal as unknown as CalEventApi, (b) => {
+        const clearBooking = subscribeBookingSuccess(cal, (b) => {
           setBooking(b);
           cleanup?.();
           cleanup = undefined;
@@ -613,7 +611,9 @@ export function DemoQualifierModal({
                     </FieldLabel>
                     <Select
                       value={size ?? undefined}
-                      onValueChange={(value) => setSize(value as CompanySize | 'unspecified')}
+                      onValueChange={(value) =>
+                        setSize(COMPANY_SIZES.find((s) => s === value) ?? 'unspecified')
+                      }
                     >
                       <SelectTrigger id="dq-size" variant="outline" size="md" className="w-full">
                         <SelectValue
