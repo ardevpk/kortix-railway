@@ -29205,7 +29205,8 @@
       "cancel": "キャンセル",
       "save": "保存",
       "savedToast": "{name} は {role} になりました",
-      "saveFailed": "ロールを変更できませんでした。"
+      "saveFailed": "ロールを変更できませんでした。",
+      "agentsByGrant": "カスタムロールまたはグループによってエージェントを作成できます。メンバーのロールによるものではありません。"
     },
     "splitNotice": {
       "movedTitle": "独立したワークスペースになりました",

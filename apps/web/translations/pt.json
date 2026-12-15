@@ -29205,7 +29205,8 @@
       "cancel": "Cancelar",
       "save": "Salvar",
       "savedToast": "{name} agora é {role}",
-      "saveFailed": "Não foi possível alterar a função."
+      "saveFailed": "Não foi possível alterar a função.",
+      "agentsByGrant": "Pode criar agentes por meio de uma função personalizada ou de um grupo, não pela função Membro."
     },
     "splitNotice": {
       "movedTitle": "Agora é um espaço de trabalho próprio",

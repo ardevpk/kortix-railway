@@ -8,6 +8,7 @@
  */
 
 import { updateWorkspaceMemberRole, type WorkspaceRole } from '@kortix/sdk';
+import { useCan } from '@kortix/sdk/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -59,6 +60,15 @@ export function WorkspaceRoleDialog({
   const [picked, setPicked] = useState<WorkspaceRole | null>(null);
   const role = picked ?? target?.role ?? 'member';
   const roles = assignableWorkspaceRoles({ viewerIsOwner, canGrantAdmin });
+  // A Member can hold a custom role or a group grant that allows agents, and
+  // keeping them Member keeps that grant: ask the server for the person's
+  // effective verdict instead of the role's baseline.
+  const memberCanCreate = useCan(
+    { projectId: target?.role === 'member' ? workspaceId : undefined },
+    'project.agent.write',
+    { userId: target?.userId },
+  ).allowed;
+  const agentsLine = role === 'member' && memberCanCreate ? t('agentsByGrant') : tRoles(`${role}.agents`);
 
   const save = useMutation({
     mutationFn: () => updateWorkspaceMemberRole(workspaceId, target!.userId, role),
@@ -103,11 +113,18 @@ export function WorkspaceRoleDialog({
                 ))}
               </SelectContent>
             </Select>
-            <FieldDescription data-testid="workspace-role-agents">{tRoles(`${role}.agents`)}</FieldDescription>
+            <FieldDescription data-testid="workspace-role-agents">{agentsLine}</FieldDescription>
           </Field>
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            disabled={save.isPending}
+            onClick={() => {
+              setPicked(null);
+              onOpenChange(false);
+            }}
+          >
             {t('cancel')}
           </Button>
           <Button

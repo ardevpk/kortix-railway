@@ -29205,7 +29205,8 @@
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "agentsByGrant": "可以通过自定义角色或群组创建智能体，而不是通过成员角色。"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",

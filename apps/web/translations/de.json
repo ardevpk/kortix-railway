@@ -29205,7 +29205,8 @@
       "cancel": "Abbrechen",
       "save": "Speichern",
       "savedToast": "{name} ist jetzt {role}",
-      "saveFailed": "Die Rolle konnte nicht geändert werden."
+      "saveFailed": "Die Rolle konnte nicht geändert werden.",
+      "agentsByGrant": "Kann Agenten über eine eigene Rolle oder Gruppe erstellen, nicht über die Rolle Mitglied."
     },
     "splitNotice": {
       "movedTitle": "Das ist jetzt ein eigener Workspace",

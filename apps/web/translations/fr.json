@@ -29205,7 +29205,8 @@
       "cancel": "Annuler",
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
-      "saveFailed": "Impossible de modifier le rôle."
+      "saveFailed": "Impossible de modifier le rôle.",
+      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre."
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",

@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { permissionProbeKey, qk } from '@kortix/sdk/react';
 
 // KRTX-5776: before submitting, an admin reads whether the picked role can
 // create agents, in the invite and in the role change.
@@ -33,12 +34,37 @@ afterAll(() => {
   void win.happyDOM.close();
 });
 
-async function render(node: React.ReactElement): Promise<void> {
+// The server's verdict on the person, as the dialog reads it: the workspace's
+// account, then `project.agent.write` for that user on the workspace.
+function clientWithVerdict(allowed: boolean): QueryClient {
+  const client = new QueryClient();
+  client.setQueryData(qk.project.summary('ws_synthetic'), { account_id: 'acct_synthetic' });
+  client.setQueryData(
+    permissionProbeKey('acct_synthetic', 'user_synthetic', 'project.agent.write', {
+      resourceType: 'project',
+      resourceId: 'ws_synthetic',
+    }),
+    { allowed, reason: allowed ? 'role' : 'no_grant', action: 'project.agent.write' },
+  );
+  return client;
+}
+
+async function render(node: React.ReactElement, client = clientWithVerdict(false)): Promise<void> {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root?.render(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>));
+  await act(async () => root?.render(<QueryClientProvider client={client}>{node}</QueryClientProvider>));
 }
+
+const roleDialog = (role: 'member' | 'manager' | 'admin' | null) => (
+  <WorkspaceRoleDialog
+    workspaceId="ws_synthetic"
+    target={role ? { userId: 'user_synthetic', label: 'Synthetic person', role } : null}
+    onOpenChange={() => {}}
+    viewerIsOwner={false}
+    canGrantAdmin
+  />
+);
 
 const line = (testId: string) => document.querySelector(`[data-testid="${testId}"]`)?.textContent;
 
@@ -53,15 +79,28 @@ for (const [role, expected] of [
   ['admin', 'Can create and change agents.'],
 ] as const) {
   test(`changing a role shows what ${role} may do with agents`, async () => {
-    await render(
-      <WorkspaceRoleDialog
-        workspaceId="ws_synthetic"
-        target={{ userId: 'user_synthetic', label: 'Synthetic person', role }}
-        onOpenChange={() => {}}
-        viewerIsOwner={false}
-        canGrantAdmin
-      />,
-    );
+    await render(roleDialog(role));
     expect(line('workspace-role-agents')).toBe(expected);
   });
 }
+
+test('a Member whose custom role or group allows agents is not told they cannot create one', async () => {
+  await render(roleDialog('member'), clientWithVerdict(true));
+  expect(line('workspace-role-agents')).toBe('Can create agents through a custom role or group, not the Member role.');
+});
+
+test('a role picked and cancelled for one person does not carry over to the next', async () => {
+  const client = clientWithVerdict(false);
+  await render(roleDialog('member'), client);
+  await act(async () => document.getElementById('workspace-role')?.click());
+  const manager = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith('Manager'));
+  await act(async () => manager?.click());
+  expect(line('workspace-role-agents')).toBe('Can create and change agents.');
+  const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel');
+  await act(async () => cancel?.click());
+  // The page closes the dialog, then opens it for the next Member.
+  for (const role of [null, 'member'] as const) {
+    await act(async () => root?.render(<QueryClientProvider client={client}>{roleDialog(role)}</QueryClientProvider>));
+  }
+  expect(line('workspace-role-agents')).toBe("Can't create agents. Choose Manager to allow it.");
+});

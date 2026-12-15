@@ -12271,7 +12271,8 @@ const catalog = {
       "cancel": "Cancel",
       "save": "Save",
       "savedToast": "{name} is now {role}",
-      "saveFailed": "Could not change the role."
+      "saveFailed": "Could not change the role.",
+      "agentsByGrant": "Can create agents through a custom role or group, not the Member role."
     },
     "splitNotice": {
       "movedTitle": "This is its own workspace now",
