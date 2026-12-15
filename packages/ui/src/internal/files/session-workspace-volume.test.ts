@@ -95,10 +95,19 @@ async function everyOperation() {
 }
 
 describe('session workspace volume routing', () => {
-  test('a relative path names the same /workspace path: `.` lists the mount, never a dot segment the API refuses', async () => {
+  test('a relative path names the same /workspace path, resolved as the box resolves it: the API gets no dot segment', async () => {
     openSession({ box: 'stopped', writable: true });
     for (const path of ['.', './report', 'report', '/workspace/']) await files.listFiles(path);
-    expect(volumeCalls).toEqual(['list /workspace', 'list /workspace/report', 'list /workspace/report', 'list /workspace']);
+    await files.readFile('./notes.md');
+    await files.readFileAsBlob('/workspace/./report/../img.png');
+    await files.renameFile('./a.txt', 'report/../b.txt');
+    await files.mkdirFile('./dir');
+    await files.deleteFile('/workspace/dir/.');
+    expect(volumeCalls).toEqual([
+      'list /workspace', 'list /workspace/report', 'list /workspace/report', 'list /workspace',
+      'read /workspace/notes.md', 'read /workspace/img.png',
+      'move /workspace/a.txt /workspace/b.txt', 'mkdir /workspace/dir', 'delete /workspace/dir',
+    ]);
     expect(boxCalls).toEqual([]);
   });
 

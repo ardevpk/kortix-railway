@@ -45,9 +45,18 @@ export interface SessionWorkspaceVolume {
 
 const MOUNT = '/workspace';
 
-/** `filePath` as a /workspace path (`.` segments dropped: `.` is /workspace), or null for a path outside it (`/tmp`, `/drives`). */
+/**
+ * `filePath` as a /workspace path, resolved as the box resolves it (`.` is
+ * /workspace, `a/../b` is `b`), or null for a path outside it (`/tmp`,
+ * `/drives`, `/workspace/..`). The API takes no `.` or `..` segment.
+ */
 function workspaceVolumePath(filePath: string): string | null {
-  const abs = `/${toSandboxAbsolutePath(filePath.trim()).split('/').filter((segment) => segment !== '' && segment !== '.').join('/')}`;
+  const segments: string[] = [];
+  for (const segment of toSandboxAbsolutePath(filePath.trim()).split('/')) {
+    if (segment === '..') segments.pop();
+    else if (segment !== '' && segment !== '.') segments.push(segment);
+  }
+  const abs = `/${segments.join('/')}`;
   return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
 }
 
@@ -213,7 +222,7 @@ export function volumeBlobVersion(blob: Blob): string | undefined {
 }
 
 export async function readVolumeBlob(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<Blob> {
-  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal);
+  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath, signal);
   const typed = typedDriveBlob(blob, filePath);
   if (version) blobVersions.set(typed, version);
   return typed;
@@ -221,7 +230,7 @@ export async function readVolumeBlob(v: SessionWorkspaceVolume, filePath: string
 
 /** A file's content as the viewer reads it, with the version it is: the `revision` a save names. */
 export async function readVolumeContent(v: SessionWorkspaceVolume, filePath: string, signal?: AbortSignal): Promise<FileContent> {
-  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, filePath, signal);
+  const { blob, version } = await readWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath, signal);
   const content = await blobToFileContent(typedDriveBlob(blob, filePath));
   return version ? { ...content, revision: version } : content;
 }
@@ -264,16 +273,16 @@ export async function uploadVolumeFile(v: SessionWorkspaceVolume, dirPath: strin
 }
 
 export async function makeVolumeFolder(v: SessionWorkspaceVolume, dirPath: string): Promise<boolean> {
-  await makeWorkspaceVolumeFolder(v.projectId, v.sessionId, dirPath);
+  await makeWorkspaceVolumeFolder(v.projectId, v.sessionId, workspaceVolumePath(dirPath) ?? dirPath);
   return true;
 }
 
 export async function moveVolumeFile(v: SessionWorkspaceVolume, from: string, to: string): Promise<boolean> {
-  await moveWorkspaceVolumeFile(v.projectId, v.sessionId, from, to);
+  await moveWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(from) ?? from, workspaceVolumePath(to) ?? to);
   return true;
 }
 
 export async function deleteVolumeFile(v: SessionWorkspaceVolume, filePath: string): Promise<boolean> {
-  await deleteWorkspaceVolumeFile(v.projectId, v.sessionId, filePath);
+  await deleteWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath);
   return true;
 }
