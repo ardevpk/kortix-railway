@@ -47,6 +47,8 @@ import { useWorkingSessionCopy } from './working-session-copy';
 
 const COMPANY_SIZES = ['1-10', '11-50', '51-200', '201-1000', '1000+'] as const;
 const CALENDAR_LOAD_TIMEOUT_MS = 15_000;
+const FULL_SCREEN_DIALOG =
+  'bg-background! flex h-dvh w-full max-w-none flex-col gap-0 space-y-0 overflow-y-auto rounded-none! border-0 p-0 lg:inset-0 lg:h-dvh lg:max-w-none lg:translate-x-0 lg:translate-y-0';
 type CompanySize = (typeof COMPANY_SIZES)[number];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -320,7 +322,7 @@ export function DemoQualifierModal({
           variant="base"
           side="fullscreen"
           animation="none"
-          className="bg-background! flex h-dvh w-full max-w-none flex-col gap-0 space-y-0 overflow-y-auto rounded-none! border-0 p-0 lg:inset-0 lg:h-dvh lg:max-w-none lg:translate-x-0 lg:translate-y-0"
+          className={FULL_SCREEN_DIALOG}
         >
           <div className="mx-auto w-full max-w-screen-2xl">
             <DemoHeader step={1} meetingTitle={meetingTitle} />
@@ -442,10 +444,16 @@ export function DemoQualifierModal({
           </div>
         </ModalContent>
       ) : step === 'email' ? (
-        <ModalContent showCloseButton={false} variant="base" className="gap-0 space-y-0 p-0">
+        <ModalContent
+          showCloseButton={false}
+          variant="base"
+          side="fullscreen"
+          animation="none"
+          className={FULL_SCREEN_DIALOG}
+        >
           <form
             noValidate
-            className="contents"
+            className="mx-auto w-full max-w-5xl"
             onSubmit={(event) => {
               event.preventDefault();
               if (!EMAIL_RE.test(email.trim())) {
@@ -461,7 +469,7 @@ export function DemoQualifierModal({
               <ModalTitle>{tWorking('intakeTitle')}</ModalTitle>
               <ModalDescription>{tWorking('intakeIntro')}</ModalDescription>
             </ModalHeader>
-            <ModalBody className="px-6 pt-5 pb-0">
+            <ModalBody className="max-w-lg px-6 pt-5 pb-0">
               <Field className="gap-1.5" data-invalid={errors.email || undefined}>
                 <FieldLabel htmlFor={FIELD_ID.email}>{tWorking('email')}</FieldLabel>
                 <Input
@@ -481,7 +489,7 @@ export function DemoQualifierModal({
                 <FieldError id={`${FIELD_ID.email}-error`} message={errors.email} />
               </Field>
             </ModalBody>
-            <div className="px-6 py-6">
+            <div className="max-w-lg px-6 py-6">
               <Button type="submit" size="lg" className="w-full">
                 {tWorking('continue')}
                 <ArrowRight aria-hidden />
@@ -493,11 +501,13 @@ export function DemoQualifierModal({
         <ModalContent
           showCloseButton={false}
           variant="base"
-          className="gap-0 space-y-0 p-0 max-lg:inset-0 max-lg:max-h-dvh max-lg:rounded-none! lg:h-auto lg:max-w-4xl"
+          side="fullscreen"
+          animation="none"
+          className={FULL_SCREEN_DIALOG}
         >
           <form
             noValidate
-            className="contents"
+            className="mx-auto w-full max-w-5xl"
             onSubmit={(e) => {
               e.preventDefault();
               void submit();

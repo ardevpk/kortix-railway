@@ -101,9 +101,17 @@ async function expectNoOverflow(
 ) {
   await expect
     .poll(() =>
-      dialog.evaluate((el) => Math.round(el.getBoundingClientRect().width)),
+      dialog.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return {
+          left: Math.round(left),
+          top: Math.round(top),
+          width: Math.round(width),
+          fitsHeight: Math.abs(height - innerHeight) <= 1,
+        };
+      }),
     )
-    .toBe(width);
+    .toEqual({ left: 0, top: 0, width, fitsHeight: true });
   expect(
     await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
   ).toBe(true);
@@ -132,7 +140,7 @@ test("a failed intake keeps the details; a successful retry opens the full-width
   const intake = page.getByRole("dialog", {
     name: "Tell us about the workflow",
   });
-  await expectNoOverflow(page, intake, 896);
+  await expectNoOverflow(page, intake, 1440);
   await intake.getByRole("button", { name: "Save and pick a time" }).click();
   await expect(intake.getByLabel("Name", { exact: true })).toBeFocused();
   expect(requests).toHaveLength(0);
@@ -208,6 +216,7 @@ test("the mobile intake and unavailable scheduler fit the screen and keep a dire
 test("a story booking CTA uses the same email-first intake and intro calendar", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockScheduler(page, "ready");
   let submissions = 0;
   await page.route("**/api/demo-request", (route) => {
@@ -220,6 +229,7 @@ test("a story booking CTA uses the same email-first intake and intro calendar", 
     .first()
     .click();
   const emailStep = page.getByRole("dialog", { name: "Start with your email" });
+  await expectNoOverflow(page, emailStep, 1440);
   await emailStep.getByRole("button", { name: "Continue" }).click();
   await expect(
     emailStep.getByText("Enter a valid email address."),
