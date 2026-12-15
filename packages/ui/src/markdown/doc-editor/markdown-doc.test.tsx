@@ -153,6 +153,14 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
     expect(changes.at(-1)).toBe(line.replace('nearby.', 'nearby!.'));
   });
 
+  test('a URL with text right after it keeps its link when the line around it is edited', async () => {
+    const line = '[https://example.com/guide](https://example.com/guide)Suffix nearby.\n';
+    const changes: string[] = [];
+    await mount({ value: line, onChange: (next) => changes.push(next) });
+    await typeAfter('nearby', { key: '!' });
+    expect(changes.at(-1)).toBe(line.replace('nearby.', 'nearby!.'));
+  });
+
   test('⌘/Ctrl+number, other shortcuts and Space (scroll) pass through to the browser: no switch, nothing typed', async () => {
     const changes: string[] = [];
     const editor = await mount({ value: FILE, onChange: (next) => changes.push(next) });

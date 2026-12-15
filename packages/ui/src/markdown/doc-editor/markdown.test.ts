@@ -74,6 +74,21 @@ describe('doc Markdown round trip', () => {
     expect(markdownToHtml(saved)).toContain('title="Reference title"');
   });
 
+  test('a URL with text right after it opens as the same link: bare, it would take the text in', () => {
+    for (const html of [
+      '<p><a href="https://example.com/guide">https://example.com/guide</a>Suffix nearby.</p>',
+      '<p><a href="https://example.com/guide">https://example.com/guide</a>/more nearby.</p>',
+      '<p><strong><a href="https://example.com/guide">https://example.com/guide</a></strong>Suffix nearby.</p>',
+    ]) {
+      const saved = htmlToMarkdown(html);
+      expect(markdownToHtml(saved).match(/href="[^"]+"/g)).toEqual(['href="https://example.com/guide"']);
+    }
+    // GFM links a bare URL only at the start of a line or after a space or `(`.
+    expect(htmlToMarkdown('<p>See<a href="https://example.com/guide">https://example.com/guide</a> nearby.</p>')).toBe('See[https://example.com/guide](https://example.com/guide) nearby.\n');
+    // A URL that ends at a space, a sentence's period or the line stays bare.
+    expect(htmlToMarkdown('<p><a href="https://example.com/a">https://example.com/a</a>, <a href="https://example.com/b">https://example.com/b</a>.</p>')).toBe('https://example.com/a, https://example.com/b.\n');
+  });
+
   // The editor writes the link mark outside bold, italic and strike: <a><strong>url</strong></a>.
   for (const [tag, marker] of [['strong', '**'], ['em', '*'], ['s', '~~']] as const) {
     test(`a URL in ${tag} keeps its formatting when the line around it is edited`, () => {
