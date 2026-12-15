@@ -27,7 +27,7 @@ import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
 import { accountSettingsTarget } from '../../internal/stores/account-settings-modal-store';
 import { useCurrentAccountStore } from '../../internal/stores/current-account-store';
-import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { useBillingAccountId, useBillingAccountResolved } from '../../internal/stores/billing-account-context';
 import { useAccountState } from '../../internal/billing/use-account-state';
 import {
   billingDialogArgs,
@@ -172,11 +172,16 @@ function isUsageLimitError(text: string): boolean {
  * The account a session's billing stop belongs to: the workspace the session
  * runs in (its shell's billing context), else the account the user selected.
  * The selection can name another workspace, or none at all, which would bill
- * the primary account instead of the one that ran out.
+ * the primary account instead of the one that ran out. While the shell still
+ * resolves its workspace there is no answer yet: `undefined` holds the
+ * account-state query, so the card offers no action until it knows.
  */
 function useBlockedAccountId(): string | undefined {
   const selectedAccountId = useCurrentAccountStore((s) => s.selectedAccountId);
-  return useBillingAccountId() ?? selectedAccountId ?? undefined;
+  const workspaceAccountId = useBillingAccountId();
+  const workspaceResolved = useBillingAccountResolved();
+  if (!workspaceResolved) return undefined;
+  return workspaceAccountId ?? selectedAccountId ?? undefined;
 }
 
 function UsageLimitCard({ errorText, className }: { errorText: string; className?: string }) {

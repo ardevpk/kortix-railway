@@ -39,6 +39,8 @@ const NOT_ENTITLED: Account = {
 interface Scope {
   workspace?: string;
   selected?: string;
+  /** The shell has not resolved its workspace yet. */
+  resolving?: boolean;
 }
 
 function card(
@@ -55,8 +57,10 @@ function card(
   return (
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={{}} onError={() => {}}>
-        {scope.workspace ? (
-          <BillingAccountProvider accountId={scope.workspace}>{banner}</BillingAccountProvider>
+        {scope.workspace || scope.resolving ? (
+          <BillingAccountProvider accountId={scope.workspace ?? null} resolved={!scope.resolving}>
+            {banner}
+          </BillingAccountProvider>
         ) : (
           banner
         )}
@@ -215,6 +219,18 @@ describe('the out-of-credits actions', () => {
     }
     const state = await click(NOT_ENTITLED, 'Upgrade plan', { workspace: 'workspace-b', selected: 'workspace-a' });
     expect(state.accountId).toBe('workspace-b');
+  });
+
+  test('while the workspace is still resolving, the card offers no action on the selected account', async () => {
+    useCurrentAccountStore.setState({ selectedAccountId: 'workspace-a' });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(card(ENTITLED, undefined, { selected: 'workspace-a', resolving: true })));
+    const labels = Array.from(host.querySelectorAll('button')).map((b) => b.textContent);
+    await act(async () => root.unmount());
+    expect(labels).not.toContain('Buy credits');
+    expect(labels).not.toContain('Enable auto top-up');
   });
 
   test('outside a workspace, the dialog opens on the selected account', async () => {
