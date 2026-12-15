@@ -1,27 +1,77 @@
 import Link from '@/components/site-link';
 import { useWorkingSessionCopy } from '@/features/contact/working-session-copy';
 import { WorkingSessionEntry } from '@/features/contact/working-session-entry';
-import { Band, Heading, PageFrame } from '@/features/marketing/kit/page-frame';
+import { PageFrame } from '@/features/marketing/kit/page-frame';
 import { marketingMetadataLayout } from '@/lib/seo/metadata';
-import { CalendarBlankIcon, CheckSquareIcon, FlowArrowIcon } from '@phosphor-icons/react/dist/ssr';
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ClockIcon,
+  FileTextIcon,
+  ShieldCheckIcon,
+} from '@phosphor-icons/react/dist/ssr';
 
 const { generateMetadata } = marketingMetadataLayout('/working-session');
 export { generateMetadata };
 
-// Six consecutive lines from packages/starter/templates/sales/sales.yaml.
-const SALES_EXCERPT = `    primary: true
-    prompt_file: agents/sales.md
-    skills:
-      - sales-loop
-      - sales-lead-research
-      - sales-qualification`;
+function WorkflowExample() {
+  const t = useWorkingSessionCopy();
+  return (
+    <figure className="min-w-0 self-center">
+      <figcaption className="border-border text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-xs">
+        <span>{t('exampleLabel')}</span>
+        <span>{t('sampleData')}</span>
+      </figcaption>
+      <div className="border-border bg-card mt-4 overflow-hidden rounded-xl border">
+        <div className="border-border flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <FileTextIcon aria-hidden className="text-muted-foreground size-5 shrink-0" />
+            <p className="text-base font-medium">{t('exampleWorkflow')}</p>
+          </div>
+          <span dir="ltr" className="text-muted-foreground font-mono text-xs">
+            INV-20418
+          </span>
+        </div>
+        <div className="hidden px-6 py-5 sm:block">
+          <ul className="text-muted-foreground space-y-3 text-sm">
+            <li className="flex items-start gap-2.5">
+              <CheckIcon aria-hidden className="text-foreground mt-0.5 size-4 shrink-0" />
+              {t('exampleMatched')}
+            </li>
+            <li className="flex items-start gap-2.5">
+              <CheckIcon aria-hidden className="text-foreground mt-0.5 size-4 shrink-0" />
+              {t('exampleVariance')}
+            </li>
+          </ul>
+        </div>
+        <div className="bg-muted border-border border-y px-4 py-5 sm:px-6">
+          <div className="flex items-start gap-3">
+            <ShieldCheckIcon aria-hidden className="text-kortix-orange mt-0.5 size-5 shrink-0" />
+            <div className="min-w-0 space-y-1.5">
+              <p className="text-kortix-orange text-xs font-medium">{t('exampleApproval')}</p>
+              <p className="text-lg leading-tight font-medium tracking-tight">
+                {t('examplePaused')}
+              </p>
+              <p className="text-muted-foreground text-sm text-pretty">{t('exampleRule')}</p>
+            </div>
+          </div>
+        </div>
+        <div className="text-muted-foreground flex items-start gap-2.5 px-4 py-4 text-xs sm:px-6">
+          <ClockIcon aria-hidden className="size-4 shrink-0" />
+          <span>{t('exampleAudit')}</span>
+        </div>
+      </div>
+    </figure>
+  );
+}
 
 export default function WorkingSessionPage() {
   const t = useWorkingSessionCopy();
-  const steps = [
-    { icon: CheckSquareIcon, title: t('step1Title'), body: t('step1Body') },
-    { icon: FlowArrowIcon, title: t('step2Title'), body: t('step2Body') },
-    { icon: CalendarBlankIcon, title: t('step3Title'), body: t('step3Body') },
+  const agenda = [
+    ['00–05', t('step1Title'), t('step1Body')],
+    ['05–15', t('step2Title'), t('step2Body')],
+    ['15–25', t('step3Title'), t('step3Body')],
+    ['25–30', t('step4Title'), t('step4Body')],
   ];
   const faq = [
     [t('faq1'), t('answer1')],
@@ -31,87 +81,103 @@ export default function WorkingSessionPage() {
 
   return (
     <PageFrame>
-      <section id="book" className="scroll-mt-24 px-8 pt-32 pb-16 lg:px-28 lg:pt-40 lg:pb-24">
-        <div className="grid items-start gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <h1 className="text-foreground text-3xl font-medium tracking-tight text-balance sm:text-4xl lg:text-[44px] lg:leading-13">
-              {t('title')}
-              <span className="text-muted-foreground block">{t('titleMuted')}</span>
+      <section
+        id="book"
+        data-hero-band=""
+        className="dark bg-background text-foreground scroll-mt-24 pt-20 sm:pt-24"
+      >
+        <div className="mx-auto grid max-w-7xl items-start gap-10 px-8 pt-8 pb-12 sm:px-12 sm:pt-12 sm:pb-16 lg:grid-cols-[minmax(0,1.19fr)_minmax(0,0.81fr)] lg:gap-16 lg:pt-16 lg:pb-20">
+          <div className="min-w-0">
+            <h1 className="text-4xl leading-[0.98] font-medium tracking-tighter text-balance sm:text-6xl xl:text-7xl">
+              {t('title')} <span className="text-muted-foreground block">{t('titleMuted')}</span>
             </h1>
-            <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg">
+            <p className="text-muted-foreground mt-5 max-w-xl text-base leading-relaxed text-pretty sm:mt-6 sm:text-lg">
               {t('subtitle')}
             </p>
-          </div>
-          <div className="bg-card min-w-0 rounded-2xl border px-5 py-6 sm:px-7 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-col gap-2">
-                <h2 className="text-foreground text-xl font-medium tracking-tight">
-                  {t('intakeTitle')}
-                </h2>
-                <p className="text-muted-foreground text-sm text-pretty">{t('intakeIntro')}</p>
-              </div>
-              <WorkingSessionEntry source="working-session" stacked />
-              <p className="text-muted-foreground text-xs">{t('intakeNote')}</p>
+            <div className="mt-7 max-w-xl sm:mt-9">
+              <WorkingSessionEntry source="working-session" />
+              <p className="text-muted-foreground mt-3 text-sm leading-relaxed text-pretty">
+                {t('intakeNote')}
+              </p>
             </div>
           </div>
-          <figure className="bg-card min-w-0 overflow-hidden rounded-xl border">
-            <figcaption className="text-muted-foreground border-b px-5 py-3 text-xs">
-              <Link
-                href="https://github.com/kortix-ai/suna/blob/dev/packages/starter/templates/sales/sales.yaml"
-                className="hover:text-foreground underline-offset-4 hover:underline"
-              >
-                {t('example')}
-              </Link>
-            </figcaption>
-            <pre
-              dir="ltr"
-              className="overflow-x-auto px-4 py-5 text-left text-xs leading-relaxed sm:px-5"
-            >
-              <code>{SALES_EXCERPT}</code>
-            </pre>
-          </figure>
+          <WorkflowExample />
+        </div>
+        <div className="border-border border-t">
+          <ul className="text-muted-foreground mx-auto flex max-w-7xl flex-wrap items-center gap-x-7 gap-y-2 px-8 py-4 text-sm sm:px-12">
+            <li>{t('proofAccess')}</li>
+            <li>{t('proofApprovals')}</li>
+            <li>{t('proofAudit')}</li>
+            <li>{t('proofDeployment')}</li>
+          </ul>
         </div>
       </section>
 
-      <section className="flex flex-col gap-7 pb-16 lg:pb-24">
-        <Heading title={t('processTitle')} />
-        <Band>
-          <ol className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {steps.map(({ icon: Icon, title, body }, i) => (
-              <li key={title} className="bg-card flex flex-col gap-3 p-5 lg:p-8">
-                <span
-                  className="text-muted-foreground flex items-center gap-2 font-mono text-xs"
-                  aria-hidden
-                >
-                  <Icon className="size-5" />
-                  {i + 1}
-                </span>
-                <h3 className="text-base font-medium">{title}</h3>
-                <p className="text-muted-foreground text-sm text-pretty">{body}</p>
-              </li>
-            ))}
-          </ol>
-        </Band>
-      </section>
-
-      <section className="px-8 pb-20 lg:px-28 lg:pb-24">
-        <h2 className="text-foreground text-xl font-medium tracking-tight md:text-2xl">
-          {t('faqTitle')}
-        </h2>
-        <div className="mt-5 max-w-3xl divide-y border-y">
-          {faq.map(([question, answer]) => (
-            <details key={question} className="py-4">
-              <summary className="cursor-pointer text-sm font-medium">{question}</summary>
-              <p className="text-muted-foreground mt-3 text-sm text-pretty">{answer}</p>
-            </details>
-          ))}
-        </div>
-        <p className="text-muted-foreground mt-5 text-sm">
-          {t('contact')}{' '}
-          <Link href="/contact" className="text-foreground underline underline-offset-4">
-            {t('contactLink')}
+      <section className="mx-auto grid max-w-7xl gap-8 px-8 py-12 sm:px-12 sm:py-18 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
+        <div className="min-w-0">
+          <h2 className="text-foreground text-3xl leading-tight font-medium tracking-tight text-balance sm:text-4xl">
+            {t('processTitle')}
+          </h2>
+          <p className="text-muted-foreground mt-3 max-w-sm text-base leading-relaxed text-pretty">
+            {t('processIntro')}
+          </p>
+          <Link
+            href="#book"
+            className="text-foreground mt-5 inline-flex items-center gap-2 text-sm font-medium underline-offset-4 hover:underline"
+          >
+            {t('cta')}
+            <ArrowUpIcon aria-hidden className="size-4" />
           </Link>
-        </p>
+        </div>
+        <ol className="border-border min-w-0 divide-y border-y">
+          {agenda.map(([time, title, body]) => (
+            <li
+              key={time}
+              className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-4 py-4 sm:gap-7 sm:py-5"
+            >
+              <span
+                dir="ltr"
+                className="text-muted-foreground pt-0.5 font-mono text-xs tabular-nums"
+              >
+                {time}
+              </span>
+              <div>
+                <h3 className="text-foreground text-base font-medium">{title}</h3>
+                <p className="text-muted-foreground mt-1 text-sm leading-relaxed text-pretty">
+                  {body}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="border-border border-t">
+        <div className="mx-auto grid max-w-7xl gap-6 px-8 py-12 sm:px-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
+          <h2 className="text-foreground text-2xl font-medium tracking-tight sm:text-3xl">
+            {t('faqTitle')}
+          </h2>
+          <div className="min-w-0">
+            <div className="border-border divide-y border-y">
+              {faq.map(([question, answer]) => (
+                <details key={question} className="py-4">
+                  <summary className="text-foreground cursor-pointer text-sm font-medium">
+                    {question}
+                  </summary>
+                  <p className="text-muted-foreground mt-3 max-w-xl text-sm leading-relaxed text-pretty">
+                    {answer}
+                  </p>
+                </details>
+              ))}
+            </div>
+            <p className="text-muted-foreground mt-5 text-sm">
+              {t('contact')}{' '}
+              <Link href="/contact" className="text-foreground underline underline-offset-4">
+                {t('contactLink')}
+              </Link>
+            </p>
+          </div>
+        </div>
       </section>
     </PageFrame>
   );

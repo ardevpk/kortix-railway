@@ -16,14 +16,9 @@ import { useWorkingSessionCopy } from './working-session-copy';
 const subscribeToHydration = () => () => {};
 
 /** Email is kept in memory only. Only the completed intake reaches Sales. */
-export function WorkingSessionEntry({
-  source,
-  stacked = false,
-}: {
-  source: 'landing-hero' | 'working-session';
-  stacked?: boolean;
-}) {
+export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'working-session' }) {
   const t = useWorkingSessionCopy();
+  const isBookingPage = source === 'working-session';
   const id = useId();
   const emailInput = useRef<HTMLInputElement>(null);
   const hydrated = useSyncExternalStore(
@@ -56,13 +51,13 @@ export function WorkingSessionEntry({
       >
         <Field className="min-w-0 gap-2" data-invalid={error || undefined}>
           <FieldLabel htmlFor={id}>{t('email')}</FieldLabel>
-          <div className={stacked ? 'grid gap-3' : 'flex flex-wrap gap-2.5'}>
+          <div className="flex flex-wrap gap-2.5">
             <Input
               id={id}
               ref={emailInput}
               type="email"
               autoComplete="email"
-              placeholder="you@example.com"
+              placeholder={isBookingPage ? 'you@company.com' : 'you@example.com'}
               maxLength={254}
               required
               value={email}
@@ -70,15 +65,19 @@ export function WorkingSessionEntry({
                 setEmail(event.currentTarget.value);
                 setError(false);
               }}
-              className={stacked ? 'h-10 w-full' : 'h-10 w-full sm:w-56'}
+              className={
+                isBookingPage
+                  ? 'bg-card h-12 w-full min-w-0 text-base sm:w-auto sm:max-w-72 sm:flex-1'
+                  : 'h-10 w-full sm:w-56'
+              }
               aria-invalid={error || undefined}
               aria-describedby={error ? `${id}-error` : undefined}
             />
             <MarketingButton
               type="submit"
               disabled={!hydrated}
-              size="md"
-              className={stacked ? 'w-full' : 'w-full sm:w-auto'}
+              size={isBookingPage ? 'lg' : 'md'}
+              className="w-full sm:w-auto"
             >
               {t('cta')}
               <ArrowRightIcon aria-hidden />

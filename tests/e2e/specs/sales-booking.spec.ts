@@ -72,6 +72,14 @@ async function mockScheduler(page: Page, state: "ready" | "unavailable") {
 
 async function startFromPage(page: Page) {
   await page.goto("/working-session", { waitUntil: "domcontentloaded" });
+  await expect(
+    page.getByRole("heading", {
+      name: "Put AI agents to work. Keep your team in control.",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("banner")).toHaveClass(/\bdark\b/);
+  await expect(page.getByText("Payment paused for Finance.")).toBeVisible();
+  await expect(page.getByText("From the Sales agent template")).toHaveCount(0);
   const entry = page.locator("#book form");
   const button = entry.getByRole("button", { name: "Book a working session" });
   await button.click();
