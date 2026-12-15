@@ -9,7 +9,7 @@ import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { track } from '@/lib/track';
 
 import { DemoQualifierModal } from './demo-qualifier-modal';
-import { useWorkingSessionCopy, WORKING_SESSION_CAL_LINK } from './working-session-copy';
+import { useWorkingSessionCopy } from './working-session-copy';
 
 // A server-rendered form has no submit handler until hydration. Do not let
 // an early Enter or click turn the email field into a native navigation.
@@ -94,15 +94,11 @@ export function WorkingSessionEntry({
       {intakeEmail && (
         <DemoQualifierModal
           key={intakeEmail}
-          workingSession
           open={open}
           onOpenChange={setOpen}
-          calLink={WORKING_SESSION_CAL_LINK}
           calNamespace={`working-session-${source}`}
           source={source}
           defaultEmail={intakeEmail}
-          title={t('formTitle')}
-          description={t('formDescription')}
         />
       )}
     </>

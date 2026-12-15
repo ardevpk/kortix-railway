@@ -1,0 +1,237 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const INTRO = "https://cal.com/team/kortix/intro";
+const EMBED = "https://app.cal.com/team/kortix/intro/embed";
+const EMAIL = "booking@example.test";
+
+// Model the small part of Cal's public embed API this test uses. No synthetic
+// contact information leaves the browser and no live appointment can be made.
+const CAL_SCRIPT = `
+  const cal = window.Cal;
+  const initialized = new Set();
+  const initNamespace = ([name, namespace]) => {
+    if (name !== 'initNamespace' || initialized.has(namespace)) return;
+    initialized.add(namespace);
+    const queue = cal.ns[namespace].q;
+    const events = new Map();
+    const emit = (action, data) => events.get(action)?.({ detail: { data } });
+    const api = (method, opts) => {
+      if (method === 'on') events.set(opts.action, opts.callback);
+      if (method === 'off' && events.get(opts.action) === opts.callback) events.delete(opts.action);
+      if (method !== 'inline') return;
+      const frame = document.createElement('iframe');
+      frame.title = 'Cal.com calendar';
+      frame.style.width = '100%';
+      frame.src = 'https://app.cal.com/' + opts.calLink + '/embed?email=' + encodeURIComponent(opts.config.email);
+      opts.elementOrSelector.append(frame);
+      const receive = (event) => {
+        if (event.source === frame.contentWindow) emit(event.data.action, event.data.data);
+      };
+      window.addEventListener('message', receive);
+    };
+    for (const event of queue) api(...event);
+    queue.length = 0;
+    queue.push = (event) => api(...event);
+  };
+  cal.q.forEach(initNamespace);
+  cal.q.length = 0;
+  cal.q.push = initNamespace;
+`;
+
+async function mockScheduler(page: Page, state: "ready" | "unavailable") {
+  await page.route(/https:\/\/(?:app\.)?cal\.com\//, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/embed/embed.js") {
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: CAL_SCRIPT,
+      });
+    }
+    if (!url.href.startsWith(`${EMBED}?`)) return route.abort();
+    if (state === "unavailable") {
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<script>parent.postMessage({ action: 'linkFailed' }, '*')</script>`,
+      });
+    }
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+        <h1>Kortix intro call</h1><p>Test calendar (no live booking)</p>
+        <button id="time">10:30 AM</button><button id="book" hidden>Confirm test booking</button>
+        <script>
+          parent.postMessage({ action: 'linkReady' }, '*');
+          time.onclick = () => { book.hidden = false; book.focus(); };
+          book.onclick = () => parent.postMessage({ action: 'bookingSuccessfulV2', data: {
+            uid: 'booking-fixture', startTime: '2027-01-08T10:30:00Z', endTime: '2027-01-08T11:00:00Z'
+          } }, '*');
+        </script>`,
+    });
+  });
+}
+
+async function startFromPage(page: Page) {
+  await page.goto("/working-session", { waitUntil: "domcontentloaded" });
+  const entry = page.locator("#book form");
+  const button = entry.getByRole("button", { name: "Book a working session" });
+  await button.click();
+  await expect(entry.getByText("Enter a valid email address.")).toBeVisible();
+  await entry.getByLabel("Work email").fill(EMAIL);
+  await button.click();
+  return button;
+}
+
+async function fillDetails(page: Page) {
+  const dialog = page.getByRole("dialog", {
+    name: "Tell us about the workflow",
+  });
+  await expect(dialog.getByLabel("Work email")).toHaveValue(EMAIL);
+  await dialog.getByLabel("Name", { exact: true }).fill("Test Reader");
+  await dialog.getByLabel("Company name").fill("Example Team");
+  await dialog
+    .getByLabel("What would you like an agent to do?")
+    .fill("Match invoices to orders.");
+  return dialog;
+}
+
+async function expectNoOverflow(
+  page: Page,
+  dialog: ReturnType<Page["getByRole"]>,
+  width: number,
+) {
+  await expect
+    .poll(() =>
+      dialog.evaluate((el) => Math.round(el.getBoundingClientRect().width)),
+    )
+    .toBe(width);
+  expect(
+    await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+}
+
+test("a failed intake keeps the details; a successful retry opens the full-width intro calendar and confirms booking", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockScheduler(page, "ready");
+  const requests: Record<string, unknown>[] = [];
+  await page.route("**/api/demo-request", async (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill(
+      requests.length === 1
+        ? { status: 503, json: { error: "Try again" } }
+        : { status: 200, json: { persisted: true } },
+    );
+  });
+  const opener = await startFromPage(page);
+  const intake = page.getByRole("dialog", {
+    name: "Tell us about the workflow",
+  });
+  await expectNoOverflow(page, intake, 896);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  await expect(intake.getByLabel("Name", { exact: true })).toBeFocused();
+  expect(requests).toHaveLength(0);
+  await fillDetails(page);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  await expect(intake.getByRole("alert")).toContainText("Please try again.");
+  await expect(
+    intake.getByLabel("What would you like an agent to do?"),
+  ).toHaveValue("Match invoices to orders.");
+  await expect(page.getByTitle("Cal.com calendar")).toHaveCount(0);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+
+  const calendar = page.getByRole("dialog", { name: "Pick a time" });
+  await expectNoOverflow(page, calendar, 1440);
+  await expect(calendar.getByRole("status")).toHaveText(
+    "Details received. Pick a time for your call.",
+  );
+  await expect(
+    calendar.getByRole("link", { name: "Open calendar in a new tab" }),
+  ).toHaveAttribute("href", INTRO);
+  await expect(calendar.getByTitle("Cal.com calendar")).toHaveAttribute(
+    "src",
+    `${EMBED}?email=${encodeURIComponent(EMAIL)}`,
+  );
+  await calendar.getByRole("button", { name: "Close" }).click();
+  await expect(calendar).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await expect(calendar.getByRole("status")).toHaveText(
+    "Details received. Pick a time for your call.",
+  );
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toMatchObject({
+    email: EMAIL,
+    source: "working-session",
+    qualified: true,
+  });
+  expect(requests[1]).not.toHaveProperty("company_size");
+
+  const frame = calendar.frameLocator("iframe");
+  await frame.getByRole("button", { name: "10:30 AM" }).click();
+  await frame.getByRole("button", { name: "Confirm test booking" }).click();
+  const confirmed = page.getByRole("dialog", { name: "Booking confirmed" });
+  await expect(confirmed.getByText(`Invite sent to ${EMAIL}`)).toBeVisible();
+  await confirmed.getByRole("button", { name: "Done" }).click();
+  await expect(confirmed).not.toBeVisible();
+});
+
+test("the mobile intake and unavailable scheduler fit the screen and keep a direct booking link", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockScheduler(page, "unavailable");
+  await page.route("**/api/demo-request", (route) =>
+    route.fulfill({ json: { persisted: true } }),
+  );
+  await startFromPage(page);
+  const intake = await fillDetails(page);
+  await expectNoOverflow(page, intake, 375);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  const calendar = page.getByRole("dialog", { name: "Pick a time" });
+  await expectNoOverflow(page, calendar, 375);
+  await expect(calendar.getByRole("status")).toContainText(
+    "calendar didn’t load",
+  );
+  await expect(
+    calendar.getByRole("link", { name: "Open calendar in a new tab" }),
+  ).toHaveAttribute("href", INTRO);
+  await page.keyboard.press("Escape");
+  await expect(calendar).not.toBeVisible();
+});
+
+test("a story booking CTA uses the same email-first intake and intro calendar", async ({
+  page,
+}) => {
+  await mockScheduler(page, "ready");
+  let submissions = 0;
+  await page.route("**/api/demo-request", (route) => {
+    submissions++;
+    return route.fulfill({ json: { persisted: true } });
+  });
+  await page.goto("/stories", { waitUntil: "domcontentloaded" });
+  await page
+    .getByRole("button", { name: "Book a working session" })
+    .first()
+    .click();
+  const emailStep = page.getByRole("dialog", { name: "Start with your email" });
+  await emailStep.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    emailStep.getByText("Enter a valid email address."),
+  ).toBeVisible();
+  await emailStep.getByLabel("Work email").fill(EMAIL);
+  await emailStep.getByRole("button", { name: "Continue" }).click();
+  const intake = await fillDetails(page);
+  expect(submissions).toBe(0);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  const calendar = page.getByRole("dialog", { name: "Pick a time" });
+  await expect(
+    calendar.getByRole("link", { name: "Open calendar in a new tab" }),
+  ).toHaveAttribute("href", INTRO);
+  expect(submissions).toBe(1);
+});
