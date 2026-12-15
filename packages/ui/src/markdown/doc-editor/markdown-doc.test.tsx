@@ -145,6 +145,14 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
     expect(changes.at(-1)).toBe(FILE.replace('Closing paragraph.', 'Closing paragraph!.'));
   });
 
+  test('a bold, italic or struck URL keeps its formatting when the line around it is edited', async () => {
+    const line = '[**https://example.com/a**](https://example.com/a), [*https://example.com/b*](https://example.com/b) and [~~https://example.com/c~~](https://example.com/c) nearby.\n';
+    const changes: string[] = [];
+    await mount({ value: line, onChange: (next) => changes.push(next) });
+    await typeAfter('nearby', { key: '!' });
+    expect(changes.at(-1)).toBe(line.replace('nearby.', 'nearby!.'));
+  });
+
   test('⌘/Ctrl+number, other shortcuts and Space (scroll) pass through to the browser: no switch, nothing typed', async () => {
     const changes: string[] = [];
     const editor = await mount({ value: FILE, onChange: (next) => changes.push(next) });

@@ -73,4 +73,13 @@ describe('doc Markdown round trip', () => {
     expect(saved).toBe('See! [https://example.com](https://example.com "Reference title").\n');
     expect(markdownToHtml(saved)).toContain('title="Reference title"');
   });
+
+  // The editor writes the link mark outside bold, italic and strike: <a><strong>url</strong></a>.
+  for (const [tag, marker] of [['strong', '**'], ['em', '*'], ['s', '~~']] as const) {
+    test(`a URL in ${tag} keeps its formatting when the line around it is edited`, () => {
+      const saved = htmlToMarkdown('<p><a href="https://example.com"><' + tag + '>https://example.com</' + tag + '></a> nearby.</p>');
+      expect(saved).toBe(`[${marker}https://example.com${marker}](https://example.com) nearby.\n`);
+      expect(markdownToHtml(saved)).toContain(`<a href="https://example.com"><${tag === 's' ? 'del' : tag}>https://example.com</`);
+    });
+  }
 });
