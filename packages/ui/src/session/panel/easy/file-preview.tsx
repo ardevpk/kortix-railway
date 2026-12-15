@@ -32,7 +32,7 @@ import { useContentRevision } from '../../../files/viewer/use-content-revision';
 import { useHeldFileSource } from '../../../files/viewer/file-source';
 import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
 import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
-import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
+import { useWorkspaceVolumeSource, volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
@@ -40,7 +40,7 @@ import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { isSandboxNotReadyError } from '@kortix/sdk';
-import { writeFile } from '../../../internal/files/runtime-files';
+import { saveFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
@@ -348,13 +348,17 @@ export function FilePreview({
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
-      save: async (filePath, file) => {
-        await writeFile(filePath, file);
+      // The grid's draft keeps the version of the bytes it opened: through the volume (the computer stopped since)
+      // the save is conditional, so a newer file is refused, never overwritten.
+      versionOf: volumeBlobVersion,
+      save: async (filePath, file, revision) => {
+        const saved = await saveFile(filePath, file, revision, { overwriteOnBox: true });
         // A read-back that fails rejects the save: the grid keeps its edits for the next Save.
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }, { throwOnError: true }),
           queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }, { throwOnError: true }),
         ]);
+        return saved;
       },
     }),
     [queryClient, serverUrl],

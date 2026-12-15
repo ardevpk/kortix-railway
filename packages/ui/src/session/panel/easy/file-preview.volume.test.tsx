@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterAll, expect, mock, test } from 'bun:test';
+import { afterAll, expect, mock, spyOn, test } from 'bun:test';
+import { configureKortix } from '@kortix/sdk';
+import type { FileSource } from '../../../files/viewer/file-source';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 import { create } from 'react-test-renderer';
@@ -27,13 +29,18 @@ mock.module('../../../files/viewer/file-viewer', () => ({
   },
 }));
 // A rich file (a database, a workbook) goes to the shared renderer: stubbed to see the source it reads and saves through.
+// The artifact editors flag: on, an .xlsx edits in the grid and saves through the panel's workbook source.
+let workbookFlag = false;
+const realSdkReact = await import('@kortix/sdk/react');
+mock.module('@kortix/sdk/react', () => ({ ...realSdkReact, useFeatureFlag: () => ({ enabled: workbookFlag }) }));
 const { useFileSource } = await import('../../../files/viewer/file-source');
 const realRenderer = await import('../../../files/viewer/file-content-renderer');
-const rich: Array<{ source: string; onUnsavedChange?: (unsaved: boolean) => void }> = [];
+const rich: Array<{ source: string; files: FileSource; onUnsavedChange?: (unsaved: boolean) => void }> = [];
 mock.module('../../../files/viewer/file-content-renderer', () => ({
   ...realRenderer,
   FileContentRenderer: (props: { onUnsavedChange?: (unsaved: boolean) => void }) => {
-    rich.push({ source: useFileSource().id, onUnsavedChange: props.onUnsavedChange });
+    const files = useFileSource();
+    rich.push({ source: files.id, files, onUnsavedChange: props.onUnsavedChange });
     return null;
   },
 }));
@@ -94,4 +101,53 @@ test('a computer that starts while the viewer holds unsaved edits keeps the sour
   await act(async () => rich.at(-1)?.onUnsavedChange?.(false));
   expect(rich.at(-1)?.source).toBe('sandbox-workspace');
   await act(async () => view?.unmount());
+});
+
+test('a workbook opened while the computer ran, saved after it stopped: the save keeps the version the draft was read at, so a newer file is refused', async () => {
+  const { setSessionDriveFilesScope } = await import('../../../internal/files/session-drive-files');
+  const { readVolumeBlob } = await import('../../../internal/files/session-workspace-volume');
+  const path = '/workspace/out/budget.xlsx';
+  let version = 1;
+  const writes: Array<string | null> = [];
+  configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test' });
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const base = '/v1/workspaces/p1/sessions/s1/workspace-volume';
+    if (url.pathname === base) return Response.json({ name: 'kws-s1', region: null, mount: '/workspace', box: 'stopped', writable: true });
+    if (url.pathname !== `${base}/files/content`) throw new Error(`Unexpected request: ${url}`);
+    if (request.method === 'GET') return new Response(new Uint8Array([80, 75, 3, 4, version]), { headers: { etag: `"v${version}"` } });
+    const ifMatch = request.headers.get('if-match');
+    writes.push(ifMatch);
+    if (ifMatch !== null && ifMatch !== `"v${version}"`) return Response.json({ code: 'file_changed', error: 'changed' }, { status: 409 });
+    return Response.json({ path, size: 5, version: `v${++version}` });
+  }, { preconnect: globalThis.fetch.preconnect }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  const undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+  workbookFlag = true;
+  source = 'other';
+  rich.length = 0;
+  let view: ReturnType<typeof create> | null = null;
+  try {
+    await act(async () => {
+      view = create(
+        <QueryClientProvider client={queryClient}>
+          <FilePreview path={path} name="budget.xlsx" shareContext={{ projectId: 'p1', sessionId: 's1' }} onClose={() => {}} />
+        </QueryClientProvider>,
+      );
+    });
+    // The running computer's workbook source: the grid's draft is made from bytes read at v1.
+    const files = rich.at(-1)?.files;
+    if (!files?.save) throw new Error('The workbook source does not save');
+    const draft = await readVolumeBlob({ projectId: 'p1', sessionId: 's1' }, path);
+    // The computer stops; another writer saves v2; then the grid saves its v1 draft.
+    version = 2;
+    await expect(files.save(path, new File([new Uint8Array([1])], 'budget.xlsx'), files.versionOf?.(draft))).rejects.toMatchObject({ code: 'file_changed' });
+    expect(writes).toEqual(['"v1"']);
+  } finally {
+    await act(async () => view?.unmount());
+    undo();
+    workbookFlag = false;
+    fetchSpy.mockRestore();
+  }
 });

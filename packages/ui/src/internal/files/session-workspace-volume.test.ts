@@ -246,6 +246,15 @@ describe('session workspace volume routing', () => {
     expect(boxCalls).toEqual(['write /workspace/other.md']);
   });
 
+  test('a draft opened while the computer ran (overwriteOnBox): through the box while it runs, through the volume on its version once stopped', async () => {
+    openSession({ box: 'running', writable: false });
+    await files.saveFile('/workspace/book.xlsx', new Blob(['a']), '"v1"', { overwriteOnBox: true });
+    expect(boxCalls).toEqual(['write /workspace/book.xlsx']);
+    volume = { box: 'stopped', writable: true };
+    await files.saveFile('/workspace/book.xlsx', new Blob(['b']), '"v1"', { overwriteOnBox: true });
+    expect(volumeCalls).toEqual(['write /workspace/book.xlsx overwrite=true if-match="v1"']);
+  });
+
   test('a binary editor saves on the version of the bytes its draft was made from, not a newer read of the same path', async () => {
     openSession({ box: 'stopped', writable: true });
     const draft = await files.readFileAsBlob('/workspace/data.sqlite');
