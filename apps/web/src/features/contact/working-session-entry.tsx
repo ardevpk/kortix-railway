@@ -51,8 +51,10 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
         }}
       >
         <Field className="min-w-0 gap-2" data-invalid={error || undefined}>
-          <FieldLabel htmlFor={id}>{t('email')}</FieldLabel>
-          <div className="flex flex-wrap gap-2.5">
+          <FieldLabel htmlFor={id} className={isBookingPage ? 'text-black' : undefined}>
+            {t('email')}
+          </FieldLabel>
+          <div className={isBookingPage ? 'grid gap-3' : 'flex flex-wrap gap-2.5'}>
             <Input
               id={id}
               ref={emailInput}
@@ -66,11 +68,7 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
                 setEmail(event.currentTarget.value);
                 setError(false);
               }}
-              className={
-                isBookingPage
-                  ? 'bg-card h-12 w-full min-w-0 text-base sm:w-auto sm:max-w-72 sm:flex-1'
-                  : 'h-10 w-full sm:w-56'
-              }
+              className={isBookingPage ? 'h-12 w-full md:text-base' : 'h-10 w-full sm:w-56'}
               aria-invalid={error || undefined}
               aria-describedby={error ? `${id}-error` : undefined}
             />
@@ -78,14 +76,18 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
               type="submit"
               disabled={!hydrated}
               size={isBookingPage ? 'lg' : 'md'}
-              className="w-full sm:w-auto"
+              className={isBookingPage ? 'w-full' : 'w-full sm:w-auto'}
             >
               {t('cta')}
               <ArrowRightIcon aria-hidden />
             </MarketingButton>
           </div>
           {error && (
-            <p id={`${id}-error`} className="text-destructive text-xs">
+            <p
+              id={`${id}-error`}
+              role="alert"
+              className={isBookingPage ? 'text-sm font-medium' : 'text-destructive text-xs'}
+            >
               {t('errorEmail')}
             </p>
           )}

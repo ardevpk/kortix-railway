@@ -73,14 +73,22 @@ async function mockScheduler(page: Page, state: "ready" | "unavailable") {
 async function startFromPage(page: Page) {
   await page.goto("/working-session", { waitUntil: "domcontentloaded" });
   await expect(
-    page.getByRole("heading", {
-      name: "Put AI agents to work. Keep your team in control.",
-    }),
+    page.getByRole("heading", { name: "Scope your first AI pilot." }),
   ).toBeVisible();
-  await expect(page.getByRole("banner")).toHaveClass(/\bdark\b/);
-  await expect(page.getByText("Payment paused for Finance.")).toBeVisible();
-  await expect(page.getByText("From the Sales agent template")).toHaveCount(0);
-  const entry = page.locator("#book form");
+  await expect(
+    page.getByRole("heading", { name: "What we’ll cover" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "SOC 2 Type I verified" }),
+  ).toHaveAttribute("href", "/security");
+  await expect(
+    page.getByText(
+      /example workflow|invoice exception|from the sales agent template/i,
+    ),
+  ).toHaveCount(0);
+  const entry = page
+    .getByRole("region", { name: "Work with our team" })
+    .locator("form");
   const button = entry.getByRole("button", { name: "Book a working session" });
   await button.click();
   await expect(entry.getByText("Enter a valid email address.")).toBeVisible();
