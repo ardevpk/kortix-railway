@@ -842,7 +842,6 @@ export function ReviewCenter({
   const [view, setView] = useReviewView(defaultView);
   // The deck shows Needs you only: Waiting and Done hold nothing to decide.
   const cards = deckEnabled && view === 'cards' && segment === 'needs_you';
-  const [deckTabChoice, setDeckTab] = useState<'reviews' | 'questions' | null>(null);
   // The open review lives in the URL (`?id=<review item id>`), not in state,
   // so a refresh or a shared link lands on the same page.
   const search = useUiSearchParams();
@@ -914,13 +913,21 @@ export function ReviewCenter({
     () => filterItems(items, segment, kindFilter, deferredQuery, sessionFilter),
     [items, segment, kindFilter, deferredQuery, sessionFilter],
   );
-  // Reviews first; questions when no review waits or the link names an ask
-  // (open or gone: the asks deck says when it is gone), until the viewer
-  // picks. With no questions and no ask link the deck is the reviews.
+  // Reviews first; questions when no review waits, until the viewer picks.
+  // An ask link (open or gone: the asks deck says when it is gone) picks the
+  // questions, on load and on every new link, over an earlier pick; the
+  // viewer can still switch after. With no questions and no ask link the
+  // deck is the reviews.
+  const [deckTabChoice, setDeckTab] = useState<'reviews' | 'questions' | null>(isAskLink(idParam) ? 'questions' : null);
+  const [tabLink, setTabLink] = useState(idParam);
+  if (idParam !== tabLink) {
+    setTabLink(idParam);
+    if (isAskLink(idParam)) setDeckTab('questions');
+  }
   const deckTab =
     sessionAsks.length === 0 && !isAskLink(idParam)
       ? 'reviews'
-      : (deckTabChoice ?? (visible.length === 0 || isAskLink(idParam) ? 'questions' : 'reviews'));
+      : (deckTabChoice ?? (visible.length === 0 ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
   const loadNext = loadMore && !loadMore.isLoading && !loadMore.isError ? loadMore.onLoadMore : null;
   useEffect(() => {

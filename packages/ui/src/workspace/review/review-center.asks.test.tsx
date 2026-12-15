@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   navigator: win.navigator,
   MutationObserver: win.MutationObserver,
   KeyboardEvent: win.KeyboardEvent,
+  MouseEvent: win.MouseEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   requestAnimationFrame: win.requestAnimationFrame.bind(win),
   cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
@@ -245,6 +246,54 @@ test('in the swipe view, a link to an ask that is gone opens the questions stack
     );
     // The asks deck itself says the linked ask is no longer open (ask-deck.test.tsx).
     expect(host.querySelector('[data-testid="asks-deck"]')?.textContent).toBe('shown');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+test('in the swipe view, a new ask link opens the questions stack over an earlier pick of Reviews, and keeps it once answered', async () => {
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (searchParams: string) =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlTestProvider>
+          <TestUiHost searchParams={searchParams}>
+            <ReviewCenter
+              initialItems={[approval]}
+              sessionAsks={[ask]}
+              deckEnabled
+              defaultView="cards"
+              needsYouDeck={({ paused }) => <div data-testid="asks-deck">{paused ? 'paused' : 'shown'}</div>}
+            />
+          </TestUiHost>
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+  const pick = (label: string) => {
+    const tab = [...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent?.includes(label));
+    if (!tab) throw new Error(`Missing tab ${label}`);
+    // Tabs activate on mousedown.
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  };
+  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
+  try {
+    await act(async () => render(''));
+    await act(async () => pick('Questions'));
+    expect(deck()).toBe('shown');
+    await act(async () => pick('Reviews'));
+    expect(deck()).toBe('paused');
+    await act(async () => render(new URLSearchParams({ id: ask.id }).toString()));
+    expect(deck()).toBe('shown');
+    // The linked question answered: its link clears, the questions stay on show.
+    await act(async () => render(''));
+    expect(deck()).toBe('shown');
+    // The viewer can still switch away.
+    await act(async () => pick('Reviews'));
+    expect(deck()).toBe('paused');
   } finally {
     act(() => root.unmount());
     host.remove();

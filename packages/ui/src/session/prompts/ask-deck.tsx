@@ -107,10 +107,16 @@ export function AskDeck({
     () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden),
     [data, skipped, hidden],
   );
+  // The linked ask decided here, while the host clears its link
+  // (`onClearSelection`): the deck moves on to the next card meanwhile. Only
+  // until the link changes: the same link opened again later is gone like
+  // any other.
+  const [leaving, setLeaving] = useState<string | null>(null);
+  if (leaving !== null && leaving !== selectedAskId) setLeaving(null);
   // A Review link names one exact ask. Once that ask is answered elsewhere,
   // expired or out of the viewer's reach, say so: never draw another ask in
-  // its place. One decided here moves on while the host clears the link.
-  const linkGone = Boolean(selectedAskId && !hidden.has(selectedAskId) && !deck.some((ask) => ask.id === selectedAskId));
+  // its place.
+  const linkGone = Boolean(selectedAskId && selectedAskId !== leaving && !deck.some((ask) => ask.id === selectedAskId));
   const current = linkGone ? null : (deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null);
   // The count names everything that waits in Review, not only these cards:
   // the review items (connector approvals, change requests) that need the
@@ -256,6 +262,7 @@ export function AskDeck({
         key={current.id}
         ask={current}
         onDecide={(verdict, answers) => {
+          if (onClearSelection && current.id === selectedAskId) setLeaving(current.id);
           onClearSelection?.();
           decide(current, verdict, answers);
         }}
