@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
 
 import { accountStateKeys } from '@kortix/ui/internal/billing/index';
+import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
+import { useCurrentAccountStore } from '@kortix/ui/internal/stores/current-account-store';
 import { useUpgradeDialogStore } from '@kortix/ui/internal/stores/upgrade-dialog-store';
 import { TurnErrorDisplay } from '@kortix/ui/session';
 
@@ -32,15 +34,32 @@ const NOT_ENTITLED: Account = {
   subscription: { can_purchase_credits: false },
 };
 
-function card(account: Account | undefined, errorText = 'insufficient credits: Balance: $0.00'): ReactElement {
+/** Whose session the card sits in: the workspace shell's billing account, and
+ *  the account the user selected (none by default). */
+interface Scope {
+  workspace?: string;
+  selected?: string;
+}
+
+function card(
+  account: Account | undefined,
+  errorText = 'insufficient credits: Balance: $0.00',
+  scope: Scope = {},
+): ReactElement {
   const client = new QueryClient();
-  // The account store starts with no selected account, so the card asks for
-  // the account state under a null id.
-  if (account !== undefined) client.setQueryData(accountStateKeys.state(null), account);
+  // The card asks for the account state of the session's workspace, else of
+  // the selected account, else of the primary account (a null id).
+  const owner = scope.workspace ?? scope.selected ?? null;
+  if (account !== undefined) client.setQueryData(accountStateKeys.state(owner), account);
+  const banner = <TurnErrorDisplay errorText={errorText} />;
   return (
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={{}} onError={() => {}}>
-        <TurnErrorDisplay errorText={errorText} />
+        {scope.workspace ? (
+          <BillingAccountProvider accountId={scope.workspace}>{banner}</BillingAccountProvider>
+        ) : (
+          banner
+        )}
       </NextIntlClientProvider>
     </QueryClientProvider>
   );
@@ -137,15 +156,17 @@ describe('the out-of-credits actions', () => {
   Object.assign(globalThis, { window: win, document: win.document, navigator: win.navigator });
 
   afterEach(() => {
-    useUpgradeDialogStore.setState({ isOpen: false, autoTopup: undefined, trigger: undefined });
+    useUpgradeDialogStore.setState({ isOpen: false, autoTopup: undefined, trigger: undefined, accountId: undefined });
+    useCurrentAccountStore.setState({ selectedAccountId: null });
     document.body.innerHTML = '';
   });
 
-  async function click(account: Account, label: string) {
+  async function click(account: Account, label: string, scope: Scope = {}) {
+    useCurrentAccountStore.setState({ selectedAccountId: scope.selected ?? null });
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(card(account)));
+    await act(async () => root.render(card(account, undefined, scope)));
     const button = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
     expect(button).toBeDefined();
     await act(async () => button?.click());
@@ -176,5 +197,28 @@ describe('the out-of-credits actions', () => {
     expect(state.isOpen).toBe(true);
     expect(state.billingState).toBe('out_of_credits');
     expect(state.autoTopup).toBeFalsy();
+  });
+
+  // A session bills the workspace it runs in. The selected account can be
+  // none (the primary account) or another workspace; neither is the one that
+  // ran out, so the dialog must not open on it.
+  test('with no account selected, the dialog opens on the workspace that ran out', async () => {
+    const state = await click(ENTITLED, 'Buy credits', { workspace: 'workspace-b' });
+    expect(state.isOpen).toBe(true);
+    expect(state.accountId).toBe('workspace-b');
+  });
+
+  test('with another account selected, the dialog still opens on the workspace that ran out', async () => {
+    for (const label of ['Buy credits', 'Enable auto top-up']) {
+      const state = await click(ENTITLED, label, { workspace: 'workspace-b', selected: 'workspace-a' });
+      expect(state.accountId).toBe('workspace-b');
+    }
+    const state = await click(NOT_ENTITLED, 'Upgrade plan', { workspace: 'workspace-b', selected: 'workspace-a' });
+    expect(state.accountId).toBe('workspace-b');
+  });
+
+  test('outside a workspace, the dialog opens on the selected account', async () => {
+    const state = await click(ENTITLED, 'Buy credits', { selected: 'workspace-a' });
+    expect(state.accountId).toBe('workspace-a');
   });
 });

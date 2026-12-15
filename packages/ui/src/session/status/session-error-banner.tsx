@@ -27,6 +27,7 @@ import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
 import { accountSettingsTarget } from '../../internal/stores/account-settings-modal-store';
 import { useCurrentAccountStore } from '../../internal/stores/current-account-store';
+import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { useAccountState } from '../../internal/billing/use-account-state';
 import {
   billingDialogArgs,
@@ -167,9 +168,20 @@ function isUsageLimitError(text: string): boolean {
   );
 }
 
+/**
+ * The account a session's billing stop belongs to: the workspace the session
+ * runs in (its shell's billing context), else the account the user selected.
+ * The selection can name another workspace, or none at all, which would bill
+ * the primary account instead of the one that ran out.
+ */
+function useBlockedAccountId(): string | undefined {
+  const selectedAccountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  return useBillingAccountId() ?? selectedAccountId ?? undefined;
+}
+
 function UsageLimitCard({ errorText, className }: { errorText: string; className?: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const accountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  const accountId = useBlockedAccountId();
   const billingTo = accountSettingsTarget({ tab: 'billing', accountId });
 
   return (
@@ -205,7 +217,7 @@ function InsufficientCreditsCard({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
-  const accountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  const accountId = useBlockedAccountId();
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   // KRTX-1720: a member cannot buy credits (`billing.write`). Say who can act
   // instead. Until the account state loads, the card offers neither: no
@@ -224,7 +236,7 @@ function InsufficientCreditsCard({
   // account's state calls for; closing it leaves the session as it was.
   const openBilling = (autoTopup?: boolean) =>
     openUpgradeDialog({
-      ...billingDialogArgs(resolveBillingState(accountState), accountState, accountId ?? undefined, tI18nComplete),
+      ...billingDialogArgs(resolveBillingState(accountState), accountState, accountId, tI18nComplete),
       trigger: 'turn_error_card',
       autoTopup,
     });
