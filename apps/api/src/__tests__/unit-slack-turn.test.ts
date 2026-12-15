@@ -458,14 +458,18 @@ describe('relayTurnEnd', () => {
     expect(calls('removeReaction').length).toBe(1);
   });
 
-  test('confirmed idle on a fresh turn clears the working reaction without posting', async () => {
+  test('matching idle on a fresh Slack follow-up clears the working reaction without posting', async () => {
     dbResults = [
-      [streamRow({ messageTs: null, steps: [], expiresAt: new Date(Date.now() + 15 * 60 * 1000) })],
+      [streamRow({
+        messageTs: null, steps: [], expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        originatingEvent: { type: 'app_mention', channel: 'C1', ts: '10.10', user: 'U1', promptKey: 'slack:T1:C1:10.10' },
+      })],
+      [{ id: 'prompt-1' }], // matched queue prompt
       [{ sessionId: 'sess-1' }], // claimFinalize
       [], // deleteTurn
     ];
 
-    expect(await relayTurnEnd('sess-1', 'idle', undefined, { confirmed: true })).toBe(true);
+    expect(await relayTurnEnd('sess-1', 'idle', undefined, { messageId: 'msg_1' })).toBe(true);
     expect(calls('postBlocks')).toEqual([]);
     expect(calls('postMessage')).toEqual([]);
     expect(calls('addReaction')).toEqual([]);
@@ -474,7 +478,7 @@ describe('relayTurnEnd', () => {
   });
 
   test('a background end with no live Slack turn does not talk to Slack', async () => {
-    expect(await relayTurnEnd('sess-1', 'idle', undefined, { confirmed: true })).toBe(false);
+    expect(await relayTurnEnd('sess-1', 'idle', undefined, { messageId: 'msg_1' })).toBe(false);
     expect(slackCalls).toEqual([]);
   });
 

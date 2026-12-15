@@ -167,13 +167,23 @@ beforeEach(async () => {
 });
 
 describe('Slack replies require an explicit send', () => {
-  async function beginSlackTurn(): Promise<string> {
-    const handle = await startTurn(project.project_id, TEAM, {
-      type: 'app_mention', channel: CHANNEL, ts: threadTs, user: 'U0SYNTH',
-    });
+  async function queueSlackTurn(): Promise<string> {
+    const event = { type: 'app_mention', channel: CHANNEL, ts: threadTs, user: 'U0SYNTH' };
+    const handle = await startTurn(project.project_id, TEAM, event);
     if (!handle) throw new Error('Slack turn did not open');
-    await saveTurn({ ...handle, sessionId });
+    const promptKey = `slack:${TEAM}:${event.channel}:${event.ts}`;
+    await saveTurn({ ...handle, sessionId, promptKey });
     const messageId = `msg_slack_${crypto.randomUUID()}`;
+    await db.insert(sessionLifecycleCommands).values(buildContinueSessionCommandValues({
+      source: 'slack', projectId: project.project_id, accountId: project.account_id,
+      sessionId, actorUserId: null, text: 'Check the result', idempotencyKey: promptKey,
+      wireMessageId: messageId,
+    }));
+    return messageId;
+  }
+
+  async function beginSlackTurn(): Promise<string> {
+    const messageId = await queueSlackTurn();
     await runTurn(messageId);
     return messageId;
   }
@@ -209,6 +219,26 @@ describe('Slack replies require an explicit send', () => {
     expect(end).toMatchObject({ ok: false, turn_completion: { outcome: 'closed' } });
     await endTurn(messageId, { text });
     expect(slackCalls).toEqual([]);
+  });
+
+  test('an older background turn cannot clear a newer Slack prompt waiting to run', async () => {
+    const backgroundId = await colleagueReport();
+    await runTurn(backgroundId);
+    const slackId = await queueSlackTurn();
+    slackCalls = [];
+
+    const end = await endTurn(backgroundId, {});
+    expect(end.turn_completion.outcome).toBe('closed');
+    expect(await db.select().from(chatTurnStreams).where(eq(chatTurnStreams.sessionId, sessionId))).toMatchObject([
+      { triggerTs: threadTs, finalized: false },
+    ]);
+    expect(slackCalls).toEqual([]);
+
+    await runTurn(slackId);
+    const slackEnd = await endTurn(slackId, { text: 'Not a Slack reply.' });
+    expect(slackEnd.ok).toBe(true);
+    expect(slackCalls.filter((call) => call.method === 'reactions.remove')).toHaveLength(1);
+    expect(posts()).toEqual([]);
   });
 
   for (const [label, begin] of [

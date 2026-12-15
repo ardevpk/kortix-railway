@@ -740,7 +740,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
       text: 'This stays in the session.',
     }, sandboxCtx);
     expect(response.status).toBe(200);
-    expect(relayEndArgs).toEqual([SESSION_ID, 'idle', undefined, true]);
+    expect(relayEndArgs).toEqual([SESSION_ID, 'idle', undefined, 'msg1']);
   });
 
   test('turn_end is the alias and answers the same settlement shape', async () => {
@@ -773,7 +773,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
         isRetryable: false,
         providerID: 'anthropic',
       },
-      false,
+      undefined,
     ]);
   });
 

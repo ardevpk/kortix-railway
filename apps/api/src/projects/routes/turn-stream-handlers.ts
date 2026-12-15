@@ -578,8 +578,7 @@ async function publishTurnEnd(
   }
   const turnMessageId = typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : null;
   // Slack settles its live plan here; only an explicit send delivers a reply.
-  const confirmedEnd = turnMessageId !== null && turnCompletion.outcome === 'closed';
-  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, confirmedEnd) : false;
+  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, turnMessageId ?? undefined) : false;
   // A Telegram chat has no live turn that shows the error. Tell it when no Slack
   // or Teams turn carried the end. The gate is the push's own (turnEndPushType):
   // an end that closed a root turn in THIS call with a non-abort error, so once

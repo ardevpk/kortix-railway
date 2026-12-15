@@ -89,8 +89,8 @@ export async function relayTurnEnd(
   sessionId: string,
   status: 'idle' | 'error' = 'idle',
   errorInfo?: TurnErrorInfo,
-  /** True when this frame named and closed a turn in the ledger. */
-  confirmed = false,
+  /** Wire id for matching the end to the queued Slack prompt that owns a plan. */
+  messageId?: string,
 ): Promise<boolean> {
   // Runtime ends arrive for every session, not only chat-channel sessions.
   // Keep late channel errors observable, but do not invent a Slack recipient.
@@ -98,7 +98,7 @@ export async function relayTurnEnd(
   if (!platform) return false;
   return platform === 'teams'
     ? teams.relayTurnEnd(sessionId, status, errorInfo)
-    : slack.relayTurnEnd(sessionId, status, errorInfo, { confirmed });
+    : slack.relayTurnEnd(sessionId, status, errorInfo, { messageId });
 }
 
 export async function relayTurnQuestion(

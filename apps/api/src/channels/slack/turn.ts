@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { slackAgentPersona } from './persona';
-import { and, asc, eq, isNull, lt } from 'drizzle-orm';
-import { chatEventDedup, chatTurnStreams, projectSessions } from '@kortix/db';
+import { and, asc, eq, isNull, lt, sql } from 'drizzle-orm';
+import { chatEventDedup, chatTurnStreams, projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { db } from '../../shared/db';
 import { registerSessionFailureNotifier } from '../../shared/session-failure-notifier';
 import { config } from '../../config';
@@ -10,6 +10,7 @@ import { markdownToMrkdwn, mrkdwnToRichTextElements, slackMentionsAsText, unlabe
 import { slackUserNames } from './labels';
 import { loadSlackTokenForProject } from '../install-store';
 import { logger } from '../../lib/logger';
+import { wireMessageIdMatches } from '../../projects/session-lifecycle/wire-id-match';
 import type { SlackPersona } from '../slack-api';
 import {
   addReaction,
@@ -47,6 +48,7 @@ export function rowToHandle(row: typeof chatTurnStreams.$inferSelect, token: str
     sessionId: row.sessionId,
     teamId: row.teamId,
     originatingEvent: row.originatingEvent as SlackEvent,
+    promptKey: (row.originatingEvent as { promptKey?: string } | null)?.promptKey,
   };
 }
 
@@ -104,7 +106,7 @@ export async function saveTurn(handle: LiveTurn): Promise<void> {
     messageTs: handle.ts || null,
     finalized: handle.finalized,
     steps: handle.steps,
-    originatingEvent: handle.originatingEvent as unknown,
+    originatingEvent: { ...handle.originatingEvent, promptKey: handle.promptKey } as unknown,
     expiresAt: new Date(handle.expiry),
     updatedAt: new Date(),
   };
@@ -114,9 +116,21 @@ export async function saveTurn(handle: LiveTurn): Promise<void> {
     .onConflictDoUpdate({ target: chatTurnStreams.sessionId, set: values as Partial<typeof chatTurnStreams.$inferInsert> });
 }
 
-export async function deleteTurn(sessionId: string): Promise<void> {
+/** Match the exact Slack plan, not just its session, across an async finalization. */
+function turnRow(sessionId: string, turn?: LiveTurn) {
+  return and(
+    eq(chatTurnStreams.sessionId, sessionId),
+    turn && eq(chatTurnStreams.channel, turn.channel),
+    turn && eq(chatTurnStreams.triggerTs, turn.triggerTs),
+    turn && (turn.promptKey
+      ? sql`${chatTurnStreams.originatingEvent}->>'promptKey' = ${turn.promptKey}`
+      : sql`${chatTurnStreams.originatingEvent}->>'promptKey' IS NULL`),
+  );
+}
+
+export async function deleteTurn(sessionId: string, turn?: LiveTurn): Promise<void> {
   if (!sessionId) return;
-  await db.delete(chatTurnStreams).where(eq(chatTurnStreams.sessionId, sessionId));
+  await db.delete(chatTurnStreams).where(turnRow(sessionId, turn));
 }
 
 /**
@@ -124,11 +138,11 @@ export async function deleteTurn(sessionId: string): Promise<void> {
  * `slack send` answer relay, a late `session.idle`/`session.error` relay, and the
  * stale-turn GC sweep can all race. Returns true to the winner.
  */
-export async function claimFinalize(sessionId: string): Promise<boolean> {
+export async function claimFinalize(sessionId: string, turn?: LiveTurn): Promise<boolean> {
   const rows = await db
     .update(chatTurnStreams)
     .set({ finalized: true, updatedAt: new Date() })
-    .where(and(eq(chatTurnStreams.sessionId, sessionId), eq(chatTurnStreams.finalized, false)))
+    .where(and(turnRow(sessionId, turn), eq(chatTurnStreams.finalized, false)))
     .returning({ sessionId: chatTurnStreams.sessionId });
   return rows.length > 0;
 }
@@ -1111,7 +1125,7 @@ export async function relayTurnEnd(
   sessionId: string,
   status: 'idle' | 'error' = 'idle',
   errorInfo?: TurnErrorInfo,
-  opts: { deferred?: boolean; confirmed?: boolean } = {},
+  opts: { messageId?: string; deferred?: LiveTurn } = {},
 ): Promise<boolean> {
   const handle = await loadTurn(sessionId);
   if (!handle) {
@@ -1122,22 +1136,36 @@ export async function relayTurnEnd(
     return false;
   }
   if (handle.finalized) return false;
+  const deferred = opts.deferred;
+  if (deferred && (handle.channel !== deferred.channel || handle.triggerTs !== deferred.triggerTs || handle.promptKey !== deferred.promptKey)) return false;
+  if (handle.promptKey) {
+    // The webhook opens a plan before delivering the prompt. An older turn's
+    // end is valid for the session, but not for the Slack prompt waiting to run.
+    if (!opts.messageId) return false;
+    const [prompt] = await db.select({ id: sessionLifecycleCommands.commandId }).from(sessionLifecycleCommands).where(and(
+      eq(sessionLifecycleCommands.sessionId, sessionId),
+      eq(sessionLifecycleCommands.commandType, 'continue_session'),
+      eq(sessionLifecycleCommands.idempotencyKey, handle.promptKey),
+      wireMessageIdMatches(opts.messageId),
+    )).limit(1);
+    if (!prompt) return false;
+  }
   const sinceActivity = Date.now() - turnLastActivityAt(handle);
-  // A named end that closed its ledger turn needs no replay grace window.
-  if (status === 'idle' && !opts.confirmed && sinceActivity < IDLE_END_GRACE_MS) {
+  // Initial turns and plans written by older replicas have no queue key.
+  if (status === 'idle' && !handle.promptKey && sinceActivity < IDLE_END_GRACE_MS) {
     console.info('[slack-webhook] turn-end deferred — turn is younger than the idle grace window', {
       sessionId,
       sinceActivityMs: sinceActivity,
-      deferred: opts.deferred === true,
+      deferred: Boolean(deferred),
     });
     setTimeout(() => {
-      void relayTurnEnd(sessionId, status, errorInfo, { deferred: true }).catch((err) =>
+      void relayTurnEnd(sessionId, status, errorInfo, { ...opts, deferred: handle }).catch((err) =>
         console.warn('[slack-webhook] deferred turn-end failed', { sessionId, err }),
       );
     }, IDLE_END_GRACE_MS - sinceActivity + 250).unref();
     return true;
   }
-  if (!(await claimFinalize(sessionId))) return false;
+  if (!(await claimFinalize(sessionId, handle))) return false;
   if (status === 'error') {
     // Turn the runtime error into honest, specific copy (out of credits /
     // usage limit / provider auth / the real error), not a blank failure line.
@@ -1153,7 +1181,7 @@ export async function relayTurnEnd(
   } else {
     await finalizeTurn(handle, {});
   }
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   return true;
 }
 
