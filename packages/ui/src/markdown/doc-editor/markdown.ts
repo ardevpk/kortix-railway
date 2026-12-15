@@ -499,7 +499,7 @@ function turndown(): TurndownService {
   td.remove(['label']);
   // A link that reads as its own address (a bare URL in the file) saves bare, as it was written, when
   // GFM reads it back as the same link: no space, bracket or quote, no closing punctuation, no title
-  // and no bold, italic or strike inside (a bare URL has nowhere to keep them).
+  // and no formatting inside, such as bold, italic, strike or code (a bare URL has nowhere to keep them).
   td.addRule('autolink', {
     filter: (node) => {
       const href = node.nodeName === 'A' ? node.getAttribute('href') : null;
