@@ -54,11 +54,16 @@ function workspaceVolumePath(filePath: string): string | null {
 /** No box runs: the volume holds the files. Any other answer (a box runs, an unknown state) keeps the box path. */
 const offline = (box: unknown) => box === 'none' || box === 'stopped';
 
-/** One session's Workspace Volume state, shared by the file client and the explorer: the state of the last 5 s. */
+/**
+ * One session's Workspace Volume state, shared by the file client and the
+ * explorer: the state of the last 5 s. The lookup takes no abort signal: a
+ * panel that unmounts mid-lookup would cancel it for a read that waits on it,
+ * and that read would fall back to the stopped computer.
+ */
 function workspaceVolumeQuery(projectId: string, sessionId: string) {
   return {
     queryKey: ['workspace-volume', projectId, sessionId] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => getWorkspaceVolume(projectId, sessionId, signal),
+    queryFn: () => getWorkspaceVolume(projectId, sessionId),
     staleTime: 5_000,
   };
 }
