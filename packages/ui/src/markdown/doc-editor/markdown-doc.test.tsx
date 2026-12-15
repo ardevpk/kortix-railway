@@ -135,6 +135,23 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
     expect(opened).toEqual([]);
   });
 
+  test("an agent's file link (sandbox:, file:, computer:) opens that file; outside the sandbox roots it is no link", async () => {
+    for (const href of ['sandbox:/workspace/notes.md', 'file:///workspace/notes.md', 'computer:/workspace/notes.md']) {
+      useFilePreviewStore.setState({ filePath: null });
+      const editor = await mount({ value: `[sibling](${href})\n`, onChange: () => {}, documentPath: '/workspace/plans/launch.md' });
+      expect(editor.querySelector('a')?.getAttribute('href')).toBe(href);
+      await click(editor.querySelector('a')!);
+      expect(useFilePreviewStore.getState().filePath).toBe('/workspace/notes.md');
+      await act(async () => root?.unmount());
+    }
+    for (const href of ['sandbox:/etc/passwd', 'file:///workspace/../etc/passwd', 'javascript:alert(1)']) {
+      const editor = await mount({ value: `[outside](${href})\n`, onChange: () => {}, documentPath: '/workspace/plans/launch.md' });
+      expect(editor.querySelector('a')).toBeNull();
+      await act(async () => root?.unmount());
+    }
+    expect(opened).toEqual([]);
+  });
+
   test('typing while reading switches to Editing and types there; the rest of the file keeps its bytes', async () => {
     const changes: string[] = [];
     const editor = await mount({ value: FILE, onChange: (next) => changes.push(next) });

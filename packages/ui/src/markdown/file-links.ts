@@ -94,6 +94,13 @@ export function workspaceFileLinkPath(url: string | undefined, baseDir?: string)
   return path || null;
 }
 
+/** An agent's file link (`sandbox:`, `file:` or `computer:`) to a path the file preview can open. */
+export function isFileSchemeLink(href: string): boolean {
+  if (!FILE_SCHEME.test(href.trim())) return false;
+  const path = resolveDocumentRelative('', workspaceFileLinkPath(href) ?? '');
+  return !!path && isFilePreviewPath(path);
+}
+
 /** The workspace file a link in the Markdown file at `documentPath` points at (relative to its directory), or null. */
 export function documentFileLinkPath(href: string, documentPath: string): string | null {
   const file = toSandboxAbsolutePath(documentPath);

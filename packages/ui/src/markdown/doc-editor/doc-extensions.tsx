@@ -29,6 +29,7 @@ import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix
 import { MermaidRenderer } from '../../primitives/mermaid-renderer';
 import { TextShimmer } from '../../primitives/text-shimmer';
 import { CopyButton } from '../copy-button';
+import { isFileSchemeLink } from '../file-links';
 import { SafeAttributes, attrBoolean, attrString, attrStringOrNull } from './doc-attrs';
 import { LinkEmbed } from './doc-embed';
 import { MarkdownSource, PastedMarkdownSource, RAW_ATTRIBUTE } from './doc-fidelity';
@@ -280,7 +281,8 @@ export function docExtensions({
       code: false,
       codeBlock: false,
       // `DocLinkClicks` opens links, by the editor's mode now, not the one it was created in.
-      link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
+      // An agent's file link (`sandbox:/workspace/a.md`) stays a link: `openLink` opens the file.
+      link: { openOnClick: false, autolink: true, defaultProtocol: 'https', isAllowedUri: (url, ctx) => ctx.defaultValidate(url) || isFileSchemeLink(url) },
     }),
     DocLinkClicks.configure({ open: openLink }),
     DocCode,
