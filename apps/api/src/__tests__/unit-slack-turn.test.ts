@@ -128,6 +128,8 @@ mock.module('../shared/db', () => ({
   hasDatabase: () => true,
 }));
 
+mock.module('../projects/surface', () => ({ turnMatchesFollowUp: async () => dbResults.shift()?.length === 1 }));
+
 const {
   answerFooter,
   claimAnswerRescue,

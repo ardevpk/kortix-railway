@@ -35,7 +35,7 @@ const { config } = await import('../config');
 const { relayContent, settleTurnEnd } = await import('../projects/routes/turn-stream-handlers');
 const { acceptSandboxTurn, beginSandboxTurn } = await import('../projects/sandbox-turn-lifecycle');
 const { enqueueSessionNotice } = await import('../projects/session-notice-batch');
-const { buildContinueSessionCommandValues } = await import('../projects/session-lifecycle/enqueue-commands');
+const { deliverSlackFollowUpToSession, slackFollowUpKey } = await import('../channels/slack/session');
 const { bindChatThread } = await import('../channels/core/threads');
 const { saveTurn, startTurn } = await import('../channels/slack/turn');
 const { seedProject } = await import('./helpers/integration-fixtures');
@@ -171,14 +171,16 @@ describe('Slack replies require an explicit send', () => {
     const event = { type: 'app_mention', channel: CHANNEL, ts: threadTs, user: 'U0SYNTH' };
     const handle = await startTurn(project.project_id, TEAM, event);
     if (!handle) throw new Error('Slack turn did not open');
-    const promptKey = `slack:${TEAM}:${event.channel}:${event.ts}`;
+    const promptKey = slackFollowUpKey(TEAM, event);
     await saveTurn({ ...handle, sessionId, promptKey });
-    const messageId = `msg_slack_${crypto.randomUUID()}`;
-    await db.insert(sessionLifecycleCommands).values(buildContinueSessionCommandValues({
-      source: 'slack', projectId: project.project_id, accountId: project.account_id,
-      sessionId, actorUserId: null, text: 'Check the result', idempotencyKey: promptKey,
-      wireMessageId: messageId,
-    }));
+    expect(await deliverSlackFollowUpToSession({ sessionId, idempotencyKey: promptKey, text: 'Check the result' })).toBe('queued');
+    const [queued] = await db.select({ payload: sessionLifecycleCommands.payload })
+      .from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, promptKey));
+    const payload = queued?.payload as { wireMessageId?: string; remintOnDelivery?: boolean } | undefined;
+    const messageId = payload?.wireMessageId;
+    if (typeof messageId !== 'string') throw new Error('Slack did not save a wire message id');
+    expect(messageId).toMatch(/^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/);
+    expect(payload?.remintOnDelivery).toBe(true);
     return messageId;
   }
 
@@ -239,6 +241,18 @@ describe('Slack replies require an explicit send', () => {
     expect(slackEnd.ok).toBe(true);
     expect(slackCalls.filter((call) => call.method === 'reactions.remove')).toHaveLength(1);
     expect(posts()).toEqual([]);
+  });
+
+  test('the plan closes when the runtime gets a reminted follow-up ID', async () => {
+    await queueSlackTurn();
+    const reminted = `msg_slack_reminted_${crypto.randomUUID()}`;
+    await db.update(sessionLifecycleCommands).set({
+      payload: sql`${sessionLifecycleCommands.payload} || ${JSON.stringify({ redeliveredMessageIds: [reminted] })}::jsonb`,
+    }).where(eq(sessionLifecycleCommands.idempotencyKey, slackFollowUpKey(TEAM, { type: 'app_mention', channel: CHANNEL, ts: threadTs })));
+    await runTurn(reminted);
+    expect((await endTurn(reminted, { text: 'Not a Slack reply.' })).ok).toBe(true);
+    expect(posts()).toEqual([]);
+    expect(slackCalls.filter((call) => call.method === 'reactions.remove')).toHaveLength(1);
   });
 
   for (const [label, begin] of [

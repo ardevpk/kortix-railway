@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { slackAgentPersona } from './persona';
 import { and, asc, eq, isNull, lt, sql } from 'drizzle-orm';
-import { chatEventDedup, chatTurnStreams, projectSessions, sessionLifecycleCommands } from '@kortix/db';
+import { chatEventDedup, chatTurnStreams, projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
 import { registerSessionFailureNotifier } from '../../shared/session-failure-notifier';
 import { config } from '../../config';
@@ -10,7 +10,6 @@ import { markdownToMrkdwn, mrkdwnToRichTextElements, slackMentionsAsText, unlabe
 import { slackUserNames } from './labels';
 import { loadSlackTokenForProject } from '../install-store';
 import { logger } from '../../lib/logger';
-import { wireMessageIdMatches } from '../../projects/session-lifecycle/wire-id-match';
 import type { SlackPersona } from '../slack-api';
 import {
   addReaction,
@@ -1142,13 +1141,8 @@ export async function relayTurnEnd(
     // The webhook opens a plan before delivering the prompt. An older turn's
     // end is valid for the session, but not for the Slack prompt waiting to run.
     if (!opts.messageId) return false;
-    const [prompt] = await db.select({ id: sessionLifecycleCommands.commandId }).from(sessionLifecycleCommands).where(and(
-      eq(sessionLifecycleCommands.sessionId, sessionId),
-      eq(sessionLifecycleCommands.commandType, 'continue_session'),
-      eq(sessionLifecycleCommands.idempotencyKey, handle.promptKey),
-      wireMessageIdMatches(opts.messageId),
-    )).limit(1);
-    if (!prompt) return false;
+    const { turnMatchesFollowUp } = await import('../../projects/surface');
+    if (!(await turnMatchesFollowUp(sessionId, opts.messageId, handle.promptKey))) return false;
   }
   const sinceActivity = Date.now() - turnLastActivityAt(handle);
   // Initial turns and plans written by older replicas have no queue key.
