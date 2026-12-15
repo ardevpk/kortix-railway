@@ -95,6 +95,13 @@ async function everyOperation() {
 }
 
 describe('session workspace volume routing', () => {
+  test('a relative path names the same /workspace path: `.` lists the mount, never a dot segment the API refuses', async () => {
+    openSession({ box: 'stopped', writable: true });
+    for (const path of ['.', './report', 'report', '/workspace/']) await files.listFiles(path);
+    expect(volumeCalls).toEqual(['list /workspace', 'list /workspace/report', 'list /workspace/report', 'list /workspace']);
+    expect(boxCalls).toEqual([]);
+  });
+
   test('a stopped computer: every operation goes to the volume and none reaches the box', async () => {
     openSession({ box: 'stopped', writable: true });
     const { listed, content, uploaded } = await everyOperation();
