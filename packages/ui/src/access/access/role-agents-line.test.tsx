@@ -68,6 +68,12 @@ const roleDialog = (role: 'member' | 'manager' | 'admin' | null) => (
 
 const line = (testId: string) => document.querySelector(`[data-testid="${testId}"]`)?.textContent;
 
+async function pickRole(label: string): Promise<void> {
+  await act(async () => document.getElementById('workspace-role')?.click());
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith(label));
+  await act(async () => option?.click());
+}
+
 test('an invite as Member says the person cannot create agents and which role can', async () => {
   await render(<InvitePeopleDialog workspaceId="ws_synthetic" workspaceName="Synthetic" open onOpenChange={() => {}} canGrantAdmin />);
   expect(line('invite-role-agents')).toBe("Can't create agents. Choose Manager to allow it.");
@@ -92,9 +98,7 @@ test('a Member whose custom role or group allows agents is not told they cannot 
 test('a role picked and cancelled for one person does not carry over to the next', async () => {
   const client = clientWithVerdict(false);
   await render(roleDialog('member'), client);
-  await act(async () => document.getElementById('workspace-role')?.click());
-  const manager = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith('Manager'));
-  await act(async () => manager?.click());
+  await pickRole('Manager');
   expect(line('workspace-role-agents')).toBe('Can create and change agents.');
   const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel');
   await act(async () => cancel?.click());
@@ -103,4 +107,14 @@ test('a role picked and cancelled for one person does not carry over to the next
     await act(async () => root?.render(<QueryClientProvider client={client}>{roleDialog(role)}</QueryClientProvider>));
   }
   expect(line('workspace-role-agents')).toBe("Can't create agents. Choose Manager to allow it.");
+});
+
+test('changing a Manager to Member says other grants can keep agent rights', async () => {
+  // The change removes only the Manager row; a custom role or group grant
+  // stays, and the server cannot answer for the role not yet saved.
+  await render(roleDialog('manager'));
+  await pickRole('Member');
+  expect(line('workspace-role-agents')).toBe(
+    "The Member role can't create agents. A custom role or group can still allow it.",
+  );
 });

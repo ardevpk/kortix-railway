@@ -29206,7 +29206,8 @@
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
       "saveFailed": "Impossible de modifier le rôle.",
-      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre."
+      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre.",
+      "agentsMemberBaseline": "Le rôle Membre ne peut pas créer d’agents. Un rôle personnalisé ou un groupe peut quand même l’autoriser."
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",

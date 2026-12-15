@@ -60,15 +60,23 @@ export function WorkspaceRoleDialog({
   const [picked, setPicked] = useState<WorkspaceRole | null>(null);
   const role = picked ?? target?.role ?? 'member';
   const roles = assignableWorkspaceRoles({ viewerIsOwner, canGrantAdmin });
-  // A Member can hold a custom role or a group grant that allows agents, and
-  // keeping them Member keeps that grant: ask the server for the person's
-  // effective verdict instead of the role's baseline.
-  const memberCanCreate = useCan(
+  // A custom role or a group grant can allow agents beyond the Member role, and
+  // a change to Member keeps it. The server answers for a person who is a
+  // Member now; for anyone else (or before it answers) Member is the baseline.
+  const memberAgents = useCan(
     { projectId: target?.role === 'member' ? workspaceId : undefined },
     'project.agent.write',
     { userId: target?.userId },
-  ).allowed;
-  const agentsLine = role === 'member' && memberCanCreate ? t('agentsByGrant') : tRoles(`${role}.agents`);
+  );
+  const memberVerdictKnown = target?.role === 'member' && !memberAgents.isLoading && !memberAgents.isError;
+  const agentsLine =
+    role !== 'member'
+      ? tRoles(`${role}.agents`)
+      : !memberVerdictKnown
+        ? t('agentsMemberBaseline')
+        : memberAgents.allowed
+          ? t('agentsByGrant')
+          : tRoles('member.agents');
 
   const save = useMutation({
     mutationFn: () => updateWorkspaceMemberRole(workspaceId, target!.userId, role),
