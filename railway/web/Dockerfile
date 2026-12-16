@@ -20,7 +20,7 @@ ENV NEXT_PUBLIC_BACKEND_URL=http://localhost:8008/v1
 ENV NEXT_PUBLIC_APP_URL=http://localhost:3000
 ENV NEXT_PUBLIC_BILLING_ENABLED=false
 
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY patches ./patches
 COPY packages ./packages
 COPY apps/web ./apps/web

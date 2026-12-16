@@ -73,6 +73,12 @@ node_modules
 !apps/web/public/docs
 !apps/web/public/docs/**
 
+# Blume's content source: railway/web/Dockerfile runs `blume build` in-image and
+# reads apps/web/content/docs. Runner-only builds get the same files via the
+# public/docs whitelist above, so this stays additive for every image.
+!apps/web/content/docs
+!apps/web/content/docs/**
+
 # ── Whitelist: frontend standalone output (MUST come LAST to override excludes above) ──
 !apps/web/.next
 !apps/web/.next/standalone
