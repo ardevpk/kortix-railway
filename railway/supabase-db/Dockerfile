@@ -11,3 +11,9 @@ COPY apps/cli/src/self-host/assets/supabase/volumes/db/webhooks.sql /docker-entr
 COPY apps/cli/src/self-host/assets/supabase/volumes/db/roles.sql /docker-entrypoint-initdb.d/init-scripts/99-roles.sql
 COPY apps/cli/src/self-host/assets/supabase/volumes/db/jwt.sql /docker-entrypoint-initdb.d/init-scripts/99-jwt.sql
 COPY apps/cli/src/self-host/assets/supabase/volumes/db/_supabase.sql /docker-entrypoint-initdb.d/migrations/97-_supabase.sql
+
+COPY railway/supabase-db/entrypoint.sh /railway-entrypoint.sh
+RUN chmod +x /railway-entrypoint.sh
+
+ENTRYPOINT ["/railway-entrypoint.sh"]
+CMD ["postgres", "-D", "/etc/postgresql"]
