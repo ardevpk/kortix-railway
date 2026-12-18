@@ -25,12 +25,14 @@ import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
-import { BotAddMenu, BotTabs } from './bot-add-menu';
+import { BotAddMenu, BotTabFrame, BotTabs, useOpenBotTab } from './bot-add-menu';
+import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { BotPanelTab } from './bot-panel';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
+import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotStatusDot } from './bot-status';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
@@ -327,7 +329,9 @@ interface BotLayoutState {
   tab: BotPanelTab;
   setTabState: Dispatch<SetStateAction<BotPanelTab>>;
   settingsPane: AgentEditorRow | null;
-  setSettingsPane: (pane: AgentEditorRow | null) => void;
+  /** The sub-section a link named for the settings dialog (`?view=`); the dialog opens scrolled to it. */
+  settingsFocus: AgentEditorFocus | undefined;
+  setSettingsPane: (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => void;
   /** The thread a link or a notification names (`?thread=<root>`); null: none. The chat scrolls to it. */
   linkedThreadId: string | null;
   /** Drop `?thread=` from the URL: the chat showed it. */
@@ -338,8 +342,14 @@ function useBotLayoutState(botId: string): BotLayoutState {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [tab, setTabState] = useState<BotPanelTab>(() => readPanelTab() ?? 'tasks');
   // The settings dialog belongs to one Bot: a switch to another closes it.
-  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
-  const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
+  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null; focus?: AgentEditorFocus }>({
+    botId,
+    pane: null,
+  });
+  const setSettingsPane = useCallback(
+    (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => setSettings({ botId, pane, focus }),
+    [botId],
+  );
   // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
@@ -352,12 +362,25 @@ function useBotLayoutState(botId: string): BotLayoutState {
     const query = next.toString();
     navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
   }, [params, pathname, navigate]);
+  // A link opens the settings dialog on one row (`?settings=<row>`, `agent-sections.ts`), then the URL is the chat's own again.
+  const linkedSettingsRow = agentSettingsRowOf(params?.get(AGENT_SETTINGS_PARAM));
+  const linkedSettingsFocus = agentSettingsFocusOf(params?.get('view'));
+  useEffect(() => {
+    if (!params?.has(AGENT_SETTINGS_PARAM)) return;
+    if (linkedSettingsRow) setSettingsPane(linkedSettingsRow, linkedSettingsFocus);
+    const next = new URLSearchParams(params.toString());
+    next.delete(AGENT_SETTINGS_PARAM);
+    next.delete('view');
+    const query = next.toString();
+    navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
+  }, [params, linkedSettingsRow, linkedSettingsFocus, setSettingsPane, pathname, navigate]);
   return {
     detailsOpen,
     setDetailsOpen,
     tab,
     setTabState,
     settingsPane: settings.botId === botId ? settings.pane : null,
+    settingsFocus: settings.botId === botId ? settings.focus : undefined,
     setSettingsPane,
     linkedThreadId,
     dropThreadLink,
@@ -386,6 +409,8 @@ function BotLayout({
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
+  // The kept artifact or App the frame shows in place of the chat (the header's tabs), or null.
+  const { open: openTab, setOpen: setOpenTab } = useOpenBotTab(projectId, bot.bot_id);
   // A chat with threads mounts no session: a file or an artifact it opens shows here (`ChatSidePanel`).
   const opened = useChatSidePanel(sessionPanel ? null : bot.bot_id);
   // A file, an artifact, or the session panel's own views (the browser, the files, the terminal) hold the panel.
@@ -397,7 +422,7 @@ function BotLayout({
     closeDetail?.();
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
-  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
+  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, settingsFocus, setSettingsPane } = layout;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
   const canConfigure = bot.access.configure;
   // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
@@ -471,14 +496,6 @@ function BotLayout({
     setTab('tasks');
     setDetailsOpen(true);
   }, [tasksShown, closeDetails, fileOpen, closeFile, setTab, setDetailsOpen]);
-  // The header's Needs you button: the same rule, on the Needs you list.
-  const needsShown = mode === 'details' && tab === 'needs';
-  const toggleNeeds = useCallback(() => {
-    if (needsShown) return closeDetails();
-    if (fileOpen) closeFile();
-    setTabState('needs');
-    setDetailsOpen(true);
-  }, [needsShown, closeDetails, fileOpen, closeFile, setTabState, setDetailsOpen]);
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
@@ -552,14 +569,15 @@ function BotLayout({
           bot={bot}
           panelOpen={mode !== null}
           tasksShown={tasksShown}
-          needsShown={needsShown}
           onToggleDetails={toggleDetails}
           onToggleTasks={toggleTasks}
-          onToggleNeeds={toggleNeeds}
           onOpenSettings={openSettings}
           threadsWorking={threadsWorking}
+          ruled={openTab !== null}
         />
-        {children}
+        {/* A kept artifact or App takes the frame. The chat stays mounted under it: its scroll place, its draft and its stream hold. */}
+        {openTab ? <BotTabFrame projectId={projectId} tab={openTab} onClose={() => setOpenTab(null)} /> : null}
+        <div className={cn('flex min-h-0 flex-1 flex-col', openTab && 'hidden')}>{children}</div>
       </ResizablePanel>
       {mode ? (
         <>
@@ -594,7 +612,8 @@ function BotLayout({
             projectId={projectId}
             bot={bot}
             row={settingsPane}
-            onRowChange={setSettingsPane}
+            initialFocus={settingsFocus}
+            onRowChange={(row) => setSettingsPane(row)}
             onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
           />
         </Suspense>
@@ -606,9 +625,9 @@ function BotLayout({
 /**
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order: Needs you with its count (only while
- * something waits; the details panel on that list), then, fixed, Tasks (the details panel on
- * Tasks), the gear, and the details panel button (⌘I). Tasks carries no
+ * Share. At the right, in this order: Tasks (the details panel on
+ * Tasks), the gear, and the details panel button (⌘I). What waits on the
+ * viewer is in the Agents panel's Needs you list, not here. Tasks carries no
  * count: the sidebar's Tasks row is the one place that counts them.
  */
 function BotHeader({
@@ -616,12 +635,11 @@ function BotHeader({
   bot,
   panelOpen,
   tasksShown,
-  needsShown,
   onToggleDetails,
   onToggleTasks,
-  onToggleNeeds,
   onOpenSettings,
   threadsWorking,
+  ruled = false,
 }: {
   projectId: string;
   bot: Bot;
@@ -630,15 +648,14 @@ function BotHeader({
    * says the chat works.
    */
   threadsWorking?: number;
+  /** A kept artifact or App fills the frame: the bar ends in a rule, since no chat dissolves under it. */
+  ruled?: boolean;
   /** The right panel is open: it holds its own close, so the toggle hides. */
   panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
   tasksShown: boolean;
-  /** The details panel shows Needs you: its button reads pressed. */
-  needsShown: boolean;
   onToggleDetails: () => void;
   onToggleTasks: () => void;
-  onToggleNeeds: () => void;
   /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
 }) {
@@ -649,14 +666,13 @@ function BotHeader({
     () => (botRuns.data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length,
     [botRuns.data],
   );
-  // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
+  // Only "working": what waits on the viewer is in the Agents panel.
   // It stays in view when the chat is scrolled away from its end, where the working rows are.
   const things = running + (threadsWorking ?? 0);
   const working = things > 0 || (threadsWorking === undefined && bot.status === 'working');
   const liveStatus = things > 1 ? t('header.workingOn', { count: things }) : working ? t('status.working') : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
-  const needsYou = bot.needs_you_count ?? 0;
   // The v2 Agent page: the name at the leading edge, with its tabs. Without the flag the bar is as it was.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   return (
@@ -664,7 +680,8 @@ function BotHeader({
     // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
     // as on the session header.
     <div
-      className={cn(BOT_BAR, 'relative gap-2 px-2')}
+      // With a kept artifact or App in the frame there is no chat to dissolve under the bar: a rule closes it.
+      className={cn(BOT_BAR, 'relative gap-2 px-2', ruled && 'border-b')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       {v2 ? (
@@ -741,13 +758,6 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
-        {/* Only while something waits: what this Agent needs from the viewer, in the right panel. */}
-        {v2 && needsYou > 0 ? (
-          <Button variant="ghost" aria-pressed={needsShown} className={cn('me-1 gap-1.5 font-normal', needsShown && 'bg-active')} onClick={onToggleNeeds}>
-            {t('status.waiting')}
-            <span className="bg-kortix-yellow/15 text-foreground min-w-5 rounded-sm px-1 text-center text-xs font-medium tabular-nums">{needsYou}</span>
-          </Button>
-        ) : null}
         <Hint side="bottom" label={t('tabs.work')}>
           <Button
             variant="ghost"
