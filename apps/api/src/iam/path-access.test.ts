@@ -5,6 +5,8 @@ import type { Verdict } from './authorize';
 import type { Credential } from './actor';
 import type { AgentGrant } from '@kortix/db';
 import {
+  listedTreePath,
+  pathAccessListOf,
   AD20_COMPARES_PATH_GRANTS,
   AGENT_CONTENT_KEYS,
   AGENT_WRITE_KEYS,
@@ -63,6 +65,7 @@ import {
   pathLevelAtLeast,
   projectFolderLevelOf,
   roleRule,
+  sessionProjectFolderLevelsOf,
   treePath,
 } from './path-access';
 
@@ -276,6 +279,27 @@ describe('files: the folder rules', () => {
     expect(projectFolderLevelOf({ read: false, write: true, push: true })).toBe('write');
     expect(projectFolderLevelOf({ read: true, write: false, push: true })).toBe('read');
     expect(projectFolderLevelOf({ read: false, write: false, push: true })).toBeNull();
+  });
+
+  test('AD98, path_access on: the admin rule manages /Project; a stored share there counts at its level', () => {
+    const made = { userId: 'ana', agentId: 'sa-1', admin: true, adminPeople: true, projectFolderMade: true, pathAccess: true };
+    expect(pathLevel(files(made), 'files', '/Project/Apps/x')).toBe('manage');
+    // The agent `sa-1` (no admin): its share on /Project/Apps.
+    const agent = { agentId: 'sa-1', projectFolderMade: true, pathAccess: true };
+    expect(pathLevel(files(agent), 'files', '/Project/Apps/x')).toBe('write');
+    expect(pathLevel(files(agent), 'files', '/Project/notes.md')).toBe('none');
+  });
+
+  test('AD98, a session’s /Project levels: an agent reads with file read and writes memory by the person rule; a session as its person gets the person level', () => {
+    const all = { read: true, write: true, push: true };
+    expect(sessionProjectFolderLevelsOf('agent', all)).toEqual({ base: 'read', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('agent', { ...all, push: false })).toEqual({ base: 'read', memory: 'read' });
+    // No file read: nothing, even with write and push (an agent's memory write needs read too).
+    expect(sessionProjectFolderLevelsOf('agent', { ...all, read: false })).toBeNull();
+    expect(sessionProjectFolderLevelsOf('service_account', all)).toEqual({ base: 'read', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('borrowed', all)).toEqual({ base: 'write', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('borrowed', { read: true, write: false, push: false })).toEqual({ base: 'read', memory: 'read' });
+    expect(sessionProjectFolderLevelsOf('borrowed', { read: false, write: false, push: false })).toBeNull();
   });
 });
 
@@ -1094,6 +1118,33 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
   });
 });
 
+describe('AD95: Kortix permissions are one permission line in either form', () => {
+  const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
+  const rules = (...lines: string[]) => `    policy_sets:\n      kortix:\n        policies:\n${lines.map((l) => `          - ${l}\n`).join('')}`;
+  test('the same permissions in the other form change nothing; other permissions do', () => {
+    const key = file('    kortix_permissions: [workspace.session.read]\n');
+    const converted = file(rules('{ match: workspace.session.read, action: always_run }', '{ match: "workspace.*", action: block }'));
+    expect(agentPermissionLinesChanged(key, converted)).toBe(false);
+    expect(agentPermissionLinesChanged(converted, key)).toBe(false);
+    expect(agentPermissionLinesChanged(key, file(rules('{ match: "workspace.*", action: always_run }')))).toBe(true);
+  });
+
+  test('a kortix set that starts or stops running as a rule set is a change, though both grant nothing', () => {
+    // An empty set with a description runs as the agent's rule set; a Block-all set of permission rules is a list of none.
+    const ruleSet = file('    policy_sets:\n      kortix:\n        description: Asks first\n        policies: []\n');
+    const blockAll = file(`    policy_sets:\n      kortix:\n        description: Asks first\n        policies:\n          - { match: "workspace.*", action: block }\n`);
+    expect(agentPermissionLinesChanged(ruleSet, blockAll)).toBe(true);
+    expect(agentPermissionLinesChanged(blockAll, ruleSet)).toBe(true);
+  });
+
+  test('a retired or people-only entry the runtime keeps in the list is a change from Off', () => {
+    const off = file('    kortix_permissions: none\n');
+    expect(agentPermissionLinesChanged(off, file('    kortix_permissions: [project.room.read]\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(off, file('    kortix_permissions: [workspace.token.create]\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    kortix_permissions: [project.room.read]\n'), file('    kortix_permissions: [project.room.read]\n'))).toBe(false);
+  });
+});
+
 describe('AD93: `permission` renamed `tool_permissions` is no permission-line change', () => {
   const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
   test('a save that writes the new name for the same rules changes nothing; changed rules do', () => {
@@ -1468,5 +1519,32 @@ describe('A2.11: the read gates take the level of a person whose role lacks proj
       'none',
       'none',
     ]);
+  });
+});
+
+// Decision AD82: a "Can list" row on a config path shows names there and below; an agent's folder follows its file.
+describe('listedTreePath (AD82)', () => {
+  const root = 'kortix.yaml';
+
+  test('a row on /Config lists every path below it', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config'], root })).toBe(true);
+    expect(listedTreePath('/Config/skills/report/SKILL.md', { listed: ['/Config'], root })).toBe(true);
+  });
+
+  test('a row on an agent file lists its folder too', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/sales/notes.md', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/ops.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(false);
+  });
+
+  test('no row: nothing is listed', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { root })).toBe(false);
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: [], root })).toBe(false);
+  });
+
+  test('the seed marker records the step once', () => {
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true, list: true } })).toBe(true);
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true } })).toBe(false);
+    expect(pathAccessListOf(null)).toBe(false);
   });
 });

@@ -48,6 +48,7 @@ import {
   readProjectFile,
 } from '@kortix/sdk';
 import { useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
+import { isMyKortixAgentName } from '@kortix/shared';
 import {
   AppWindowIcon,
   ChatsCircleIcon,
@@ -144,7 +145,8 @@ import { AgentPeople } from './agent-people';
 import {
   AGENT_EDITOR_GROUPS,
   AGENT_EDITOR_GROUPS_SIMPLE,
-  AGENT_EDITOR_ROWS,
+  type AgentEditorMode,
+  agentEditorRows,
   AGENT_EDITOR_ROWS_SIMPLE,
   type AgentEditorFocus,
   type AgentEditorGroup,
@@ -154,6 +156,8 @@ import {
   changedEditorRows,
   resolveAgentEditorRow,
 } from './agent-tabs';
+
+export { agentEditorMode, agentEditorRows, type AgentEditorMode } from './agent-tabs';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -168,7 +172,6 @@ function getConjunctionListFormat(locale: string): Intl.ListFormat {
 }
 
 export type AgentEditorHost = 'page' | 'dialog';
-export type AgentEditorMode = 'config' | 'bot' | 'read';
 
 const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = {
   general: SquaresFourIcon,
@@ -191,78 +194,9 @@ const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = 
   workspace: CubeIcon,
 };
 
-/**
- * The mode a viewer edits in. `config` needs the agent-config write and an
- * editable answer; `bot` is the owner of a Personal agent (the Bot API's
- * `access.configure`) without it. My Kortix is never written here. Pure.
- */
-export function agentEditorMode({
-  canWriteConfig,
-  bot,
-}: {
-  /** `project.agent.write` and an editable agent-config answer. */
-  canWriteConfig: boolean;
-  bot: Pick<Bot, 'access' | 'builtin'> | null;
-}): AgentEditorMode {
-  if (bot?.builtin) return 'read';
-  if (canWriteConfig) return 'config';
-  return bot?.access.configure ? 'bot' : 'read';
-}
-
-/**
- * The rows one viewer gets, in nav order. Pure.
- *
- *  - Connections, Apps, Secrets, Skills, Tools, Extensions, Commands and
- *    Workspace write kortix.yaml: `config` only.
- *    Apps also needs the host's Kortix Apps screen (`appsScreen`).
- *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
- *  - Identity is a Bot's built-ins: its folder, and each capability on in the workspace.
- *  - My Kortix (`builtin`): General, and Identity while a capability is on; Kortix owns the rest.
- *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
- *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
- */
-export function agentEditorRows({
-  mode,
-  isBot,
-  builtin = false,
-  drivesOn,
-  capabilities,
-  appsScreen = true,
-  simple = false,
-}: {
-  mode: AgentEditorMode;
-  isBot: boolean;
-  builtin?: boolean;
-  drivesOn: boolean;
-  /** A capability is on in the workspace (or the flags still load). */
-  capabilities: boolean;
-  /** The host renders Kortix Apps here, or links out to a page that does. */
-  appsScreen?: boolean;
-  /** The simple nav (`kortix_v2_ux` on). */
-  simple?: boolean;
-}): AgentEditorRow[] {
-  if (builtin) return capabilities ? ['general', 'identity'] : ['general'];
-  const offered = (row: AgentEditorRow): boolean => {
-    switch (row) {
-      case 'connections':
-      case 'secrets':
-      case 'skills':
-      case 'tools':
-      case 'extensions':
-      case 'commands':
-      case 'workspace':
-        return mode === 'config';
-      case 'apps':
-        return mode === 'config' && appsScreen;
-      case 'files':
-        return isBot || (drivesOn && mode === 'config');
-      case 'identity':
-        return isBot && capabilities;
-      default:
-        return true;
-    }
-  };
-  return (simple ? AGENT_EDITOR_ROWS_SIMPLE : AGENT_EDITOR_ROWS).filter(offered);
+/** The rows a page that draws only `only` keeps, in nav order. Pure. */
+export function onlyRows(only: readonly AgentEditorRow[] | undefined, rows: AgentEditorRow[]): AgentEditorRow[] {
+  return only ? rows.filter((row) => only.includes(row)) : rows;
 }
 
 /**
@@ -397,6 +331,13 @@ export interface AgentEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Dialog: asks before an embedded screen navigates away from unsaved edits. */
   confirmLeave?: (leave: () => void) => void;
+  /**
+   * Page: the only rows this page draws (an Agent's section, `agent-sections.ts`).
+   * One row draws no nav. Unset: every row the viewer may open.
+   */
+  only?: readonly AgentEditorRow[];
+  /** Page: where a link to a row outside `only` goes. Unset: the workspace agent page. */
+  rowHref?: (row: AgentEditorRow, focus?: AgentEditorFocus) => string | null;
 }
 
 export function AgentEditor({
@@ -414,6 +355,8 @@ export function AgentEditor({
   onLocationChange,
   onDirtyChange,
   confirmLeave,
+  only,
+  rowHref,
 }: AgentEditorProps) {
   const t = useTranslations('agentSettings');
   const tMeta = useTranslations('agentSettings.meta');
@@ -442,14 +385,14 @@ export function AgentEditor({
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);
   const channels = useAgentChannelRows(projectId, agent.name);
-  const builtin = !!bot?.builtin;
+  const builtin = !!bot?.builtin || isMyKortixAgentName(agent.name);
   const isBot = !!bot;
   const writes = mode !== 'read';
   const { draft, set } = editor;
 
   const rows = useMemo(
     () =>
-      agentEditorRows({
+      onlyRows(only, agentEditorRows({
         mode,
         isBot,
         builtin,
@@ -458,21 +401,38 @@ export function AgentEditor({
         // The dialog links out to the page's Apps screen.
         appsScreen: host === 'dialog' || renderApps !== undefined,
         simple,
-      }),
-    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple],
+      })),
+    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple, only],
   );
   const location =
     host === 'page'
       ? resolveAgentEditorRow({ tab: params.get('tab'), view: params.get('view'), section: params.get('section') }, rows, { simple })
       : resolveAgentEditorRow({ tab: dialogLocation?.row ?? null, view: dialogLocation?.focus ?? null, section: null }, rows, { simple });
+  const pageHref = agentHref(projectId, agent.name);
+  // A row this page draws changes the query; any other row is the host's page for it.
+  const hrefFor = useCallback(
+    (row: AgentEditorRow, focus?: AgentEditorFocus): string => {
+      if (rows.includes(row)) return agentEditorHref(host === 'page' ? pathname : pageHref, row, focus);
+      return rowHref?.(row, focus) ?? agentEditorHref(pageHref, row, focus);
+    },
+    [rows, host, pathname, pageHref, rowHref],
+  );
+  // The page's leave guard (set below, once `dirty` is known): a row outside
+  // `only` is another page, so unsaved edits ask first.
+  const confirmLeaveRef = useRef<((leave: () => void) => void) | null>(null);
   const go = useCallback(
     (row: AgentEditorRow, focus?: AgentEditorFocus) => {
-      if (host === 'page') shallow(agentEditorHref(pathname, row, focus));
-      else onLocationChange?.({ row, focus });
+      if (host === 'page') {
+        if (rows.includes(row)) shallow(agentEditorHref(pathname, row, focus));
+        else {
+          const leave = () => router.push(hrefFor(row, focus));
+          if (confirmLeaveRef.current) confirmLeaveRef.current(leave);
+          else leave();
+        }
+      } else onLocationChange?.({ row, focus });
     },
-    [host, shallow, pathname, onLocationChange],
+    [host, rows, shallow, pathname, router, hrefFor, onLocationChange],
   );
-  const pageHref = agentHref(projectId, agent.name);
 
   // ── The name and the instructions ──────────────────────────────────────
   const name = draftTitle(draft)?.trim() || agentDisplayName(agent.name, agent.title);
@@ -569,6 +529,10 @@ export function AgentEditor({
 
   // Page: a link off the page asks; row links only change the query, so they pass.
   const leaveGuard = useUnsavedChangesGuard(host === 'page' && dirty, pathname);
+  const confirmPageLeave = leaveGuard.confirmLeave;
+  useEffect(() => {
+    confirmLeaveRef.current = confirmPageLeave;
+  }, [confirmPageLeave]);
   useSaveShortcut(host === 'page' && dirty, saveNow);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -601,19 +565,22 @@ export function AgentEditor({
     identity: identityActive.length > 0 ? identityActive.map((kind) => tIdentity(`${kind}.title`)).join(', ') : tMeta('none'),
   };
 
-  const metaLine = [
-    bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
-    bot?.personal ? t('general.ownedByYou') : null,
-    isPrimaryAgent(draft.behavior ?? {})
-      ? counts.peopleCount !== undefined && bot?.visibility !== 'workspace'
-        ? t('general.inSidebarFor', { count: counts.peopleCount })
-        : t('general.inSidebar')
-      : null,
-    config.default_agent === agent.name ? t('general.defaultAgent') : null,
-    draft.enabled === false ? t('general.off') : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const metaLine =
+    builtin && simple && isMyKortixAgentName(agent.name)
+      ? ''
+      : [
+          bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
+          bot?.personal ? t('general.ownedByYou') : null,
+          isPrimaryAgent(draft.behavior ?? {})
+            ? counts.peopleCount !== undefined && bot?.visibility !== 'workspace'
+              ? t('general.inSidebarFor', { count: counts.peopleCount })
+              : t('general.inSidebar')
+            : null,
+          config.default_agent === agent.name ? t('general.defaultAgent') : null,
+          draft.enabled === false ? t('general.off') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   // ── Focus: a link that names a section scrolls it into view ────────────
   const paneRef = useRef<HTMLDivElement>(null);
@@ -652,7 +619,7 @@ export function AgentEditor({
     confirmLeave(() => router.push(href));
   };
   const linkOut = (row: AgentEditorRow, focus: AgentEditorFocus | undefined, body: string, action: string) => {
-    const href = agentEditorHref(pageHref, row, focus);
+    const href = hrefFor(row, focus);
     return (
       <SettingsRowGroup>
         <SettingsRow label={rowLabel(row)} description={body}>
@@ -767,7 +734,7 @@ export function AgentEditor({
               projectId={projectId}
               agentName={agent.name}
               agentLabel={name}
-              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, simple ? 'kortix' : 'rules', 'actions')}
+              kortixHref={hrefFor(simple ? 'kortix' : 'rules', 'actions')}
               onSaved={onConnectionsSaved}
               block={draft}
             />
@@ -1024,7 +991,7 @@ export function AgentEditor({
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
         {header?.(draft)}
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {nav}
+          {only && rows.length <= 1 ? null : nav}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div>
         </div>
         {saveBar}

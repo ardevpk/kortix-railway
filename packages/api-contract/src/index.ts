@@ -27,6 +27,7 @@ export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
+export * from './git-sync';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */
@@ -104,6 +105,8 @@ export const FeatureFlagMapSchema = z.object({
   artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan for Gemini models, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  google_ai_ultra: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
 });
@@ -266,6 +269,8 @@ export const ProjectSchema = z.object({
     desktop_tabs: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
     review_home: z.literal(true).optional(),
+    /** Settings is permanent. Older clients receive true. */
+    simple_workspace: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */
@@ -2552,6 +2557,19 @@ export const TriggerRunSchema = z.object({
   cost_usd: z.number().nullable(),
 });
 export type TriggerRun = z.infer<typeof TriggerRunSchema>;
+
+/** Exact execution receipt. Never includes stored payloads or spend. */
+export const TriggerRunOutcomeSchema = z.object({
+  run_id: z.string(),
+  slug: z.string(),
+  session_id: z.string().nullable(),
+  command_id: z.string().nullable(),
+  outcome: z.enum(['running', 'succeeded', 'failed', 'unknown']),
+  error: z.string().nullable(),
+  /** Only a failed, positively identified create may authorize CLI cleanup. */
+  cleanup_session_id: z.string().nullable(),
+});
+export type TriggerRunOutcome = z.infer<typeof TriggerRunOutcomeSchema>;
 
 /** `GET …/triggers/:slug/runs` and `GET …/trigger-runs`: newest first, keyset-paged. */
 export const TriggerRunListSchema = z.object({
