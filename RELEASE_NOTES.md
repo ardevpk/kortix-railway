@@ -1,32 +1,26 @@
-Apps recover from a failed wake, sign-ups no longer get stuck, and sessions retry on their own
+ChatGPT accounts hand over when one is refused, faster session switching, and a lighter homepage
 
 ### New
 
-- Invites and role changes say who can create agents, and a refused action names the permission that is missing.
-- With per-folder access on, the project folder takes shares like any other folder. You can let one agent edit one App folder and nothing else.
-- With the new workspace layout on, "New agent" opens the new agent's own chat.
-- With the Google AI Ultra option on and a Google client set up, a member can sign in with their own Google AI Ultra plan to use Gemini models.
+- Two-way GitHub sync for workspaces in the config volume early access. Configuration and project files stay the same as the repository, in both directions. It is off until an owner or admin turns it on under Settings › Repository, or with `kortix sync on`. When both sides change the same line, the newer change wins and the other copy stays in the history.
 
 ### Improved
 
-- Switching between sessions paints faster, and finished messages stay still while an answer streams.
-- Out-of-credits messages offer only what your plan can buy, and open the billing dialog without leaving the session.
-- Every "Talk to sales" entry uses one booking form. A failed save keeps what you typed.
-- Waking a session, reading its first file and loading its configuration take less time.
-- Stop ends a running schedule check or a child task right away.
-- `kortix --help`, `kortix sessions status` and `kortix triggers fire` exit as soon as they are done. Listing the attachments of a long session loads far less data.
+- Switching between sessions paints the newest messages first, so a long session shows sooner.
+- Typing stays responsive while an answer streams in a long session, and finished messages stay still.
+- The homepage loads half as much JavaScript for signed-out visitors. The sessions page needs much less for its sidebar.
+- Connector calls, stored session history and workspace configuration load with fewer database and repository reads.
+- A program an agent starts begins as soon as the workspace setup is done, instead of at the next check.
+- `kortix triggers ls` reads the workspace repository once.
+- Self-hosted: the nightly update tries a failed image download up to 4 times before it gives up.
 
 ### Fixed
 
-- A new sign-up no longer stays on the loading screen after sign-in.
-- An App that does not come back after an idle stop gets a fresh machine of the same release on its own. Before, it could show its starting page for days.
-- A session that failed to start without a recorded reason tries again by itself instead of showing the same error until someone pressed Restart.
-- A session whose computer restarted in the middle of a turn no longer shows as working for up to 24 hours.
-- "Onboard me" stays in the first chat when the workspace setup finishes.
-- When storage is full, Files says so, keeps your unsaved edits and saves them once there is space.
-- An artifact with a public link no longer shows up in every member's list. The link itself works as before.
-- A wrong two-factor code shows one error next to the code field, and is sent once.
-- Workspace events arrive right away in a case where they could take five seconds.
-- A session fork copies each attachment once, and cleans up after itself when a copy fails.
-- iPhone and iPad: select a range of text in code, text files and tool output. Downloads open the system save panel and keep the original file. Wide tables read as labeled rows. Idle sessions no longer say "Live updates paused", and Reconnect works.
-- SDK: a canceled request stops at once, even while a sign-in refresh is still running.
+- When OpenAI refuses a ChatGPT account, the next one answers instead of the run failing. The model settings show which account was refused and why.
+- `kortix triggers fire --wait` reports the run it started, not another run of the same trigger.
+- `kortix onboard --wait --wait-timeout` stops at the time you set, also when a status answer is slow.
+- `kortix` and SDK event streams keep moving past events you may not see, instead of stalling on them.
+- After a push, a session start uses the new commit and not an older one that was still cached.
+- The prompt size limit also applies when an agent's configuration comes from the cache.
+- A queued prompt that someone puts on hold at the last moment stays on hold.
+- Files answers on time when its storage is slow, instead of waiting out a retry.
