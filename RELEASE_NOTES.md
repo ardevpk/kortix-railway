@@ -1,26 +1,4 @@
-ChatGPT accounts hand over when one is refused, faster session switching, and a lighter homepage
-
-### New
-
-- Two-way GitHub sync for workspaces in the config volume early access. Configuration and project files stay the same as the repository, in both directions. It is off until an owner or admin turns it on under Settings › Repository, or with `kortix sync on`. When both sides change the same line, the newer change wins and the other copy stays in the history.
-
-### Improved
-
-- Switching between sessions paints the newest messages first, so a long session shows sooner.
-- Typing stays responsive while an answer streams in a long session, and finished messages stay still.
-- The homepage loads half as much JavaScript for signed-out visitors. The sessions page needs much less for its sidebar.
-- Connector calls, stored session history and workspace configuration load with fewer database and repository reads.
-- A program an agent starts begins as soon as the workspace setup is done, instead of at the next check.
-- `kortix triggers ls` reads the workspace repository once.
-- Self-hosted: the nightly update tries a failed image download up to 4 times before it gives up.
+GitHub sync refuses two more access changes from a push
 
 ### Fixed
-
-- When OpenAI refuses a ChatGPT account, the next one answers instead of the run failing. The model settings show which account was refused and why.
-- `kortix triggers fire --wait` reports the run it started, not another run of the same trigger.
-- `kortix onboard --wait --wait-timeout` stops at the time you set, also when a status answer is slow.
-- `kortix` and SDK event streams keep moving past events you may not see, instead of stalling on them.
-- After a push, a session start uses the new commit and not an older one that was still cached.
-- The prompt size limit also applies when an agent's configuration comes from the cache.
-- A queued prompt that someone puts on hold at the last moment stays on hold.
-- Files answers on time when its storage is slow, instead of waiting out a retry.
+- GitHub sync no longer takes two kinds of access change from a push. A push that points the default agent at other rules on the Kortix connector, or makes Kortix fetch a connector's spec from a URL again, now waits until a person makes the same change in Kortix. GitHub sync is in early access and stays off in every workspace until an owner or admin turns it on.
