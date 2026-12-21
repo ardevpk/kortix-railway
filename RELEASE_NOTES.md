@@ -1,4 +1,10 @@
-GitHub sync refuses two more access changes from a push
+Quieter background jobs for billing and branch cleanup, and sturdier releases
+
+### Improved
+
+- A Docker Hub rate limit no longer stops a release. Each Docker Hub call in the release workflows retries up to 4 times.
 
 ### Fixed
-- GitHub sync no longer takes two kinds of access change from a push. A push that points the default agent at other rules on the Kortix connector, or makes Kortix fetch a connector's spec from a URL again, now waits until a person makes the same change in Kortix. GitHub sync is in early access and stays off in every workspace until an owner or admin turns it on.
+
+- A stopped box whose owner was deleted is charged to no one. Kortix records it as its own cost, and the hourly disk meter no longer fails on it.
+- The hourly branch cleanup stops retrying branches it can never delete. It records each one once as done.
