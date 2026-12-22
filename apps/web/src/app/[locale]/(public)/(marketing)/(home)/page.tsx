@@ -39,8 +39,8 @@ export default function Home() {
         <SandBandHero />
         <WorksWithStrip />
         <UnifiedPlatform />
-        <UseCasesBand />
         <CaseStudies />
+        <UseCasesBand />
         <PillarsBand />
         <HowItWorksTabs />
         <FrameworkBand />

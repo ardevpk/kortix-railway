@@ -36,7 +36,7 @@ import { BotRailActions } from '../bots/bot-sidebar-list';
 import { ArtifactCreateMenu } from './footer/project-apps-nav';
 
 /**
- * The rail pages whose items the panel lists, as it lists the sessions and the spaces (`sidebar_rail`).
+ * The rail pages whose items the panel lists, as it lists the sessions and the spaces (`kortix_v2_ux`).
  * Apps lists the Apps, Artifacts the slides, sheets and docs: two pages, two lists.
  */
 export const RAIL_PANEL_PAGES = ['bots', 'apps', 'artifacts', 'goals'] as const;
@@ -75,10 +75,11 @@ export function railPanelPageOf(projectId: string, pathname: string | null | und
 }
 
 /**
- * The panel's search field: its left edge on the title's x, its right edge on
- * the last title action's glyph, pulled up toward the title row.
+ * The panel's search field: both edges on the rows' edges (the panel's one
+ * 8px inset). No negative top margin: the panel content clips
+ * (`overflow-hidden`), and a pull-up cut the field's top border off.
  */
-export const RAIL_SEARCH_CLASS = '-mt-1.5 pr-3 pl-2';
+export const RAIL_SEARCH_CLASS = 'px-2';
 
 /** Above this many items the list gets a search field. */
 const SEARCH_THRESHOLD = 10;

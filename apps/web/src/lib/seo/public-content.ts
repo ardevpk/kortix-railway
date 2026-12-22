@@ -67,8 +67,8 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   {
     kind: 'marketing',
     slug: 'working-session',
-    title: 'Book a working session',
-    description: 'Bring one workflow to a 30-minute session with the Kortix team and map how it would run with an agent.',
+    title: 'Plan your first AI pilot',
+    description: 'Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.',
     htmlPath: '/working-session',
   },
   {
@@ -209,7 +209,7 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
     slug: 'compliance',
     title: 'Compliance',
     description:
-      'SAML 2.0 single sign-on, SCIM 2.0 directory sync, roles and groups, approval rules you set, and an audit log you can export or stream. SOC 2 Type I verified.',
+      'SAML 2.0 single sign-on, SCIM 2.0 directory sync, roles and groups, approval rules you set, and an audit log you can export or stream. SOC 2 Type II verified.',
     htmlPath: '/compliance',
   },
   {

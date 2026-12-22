@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Rechte Seitenleiste umschalten",
         "toggleSessionActionPanel": "Sitzungsaktionsfeld umschalten"
       },
-      "contextRingTitle": "Chat-Gedächtnis anzeigen",
+      "contextRingTitle": "Kontextfenster-Nutzung anzeigen",
       "contextRingDescription": "Ein Ring neben dem Eingabefeld zeigt, wie viel vom Chat der Agent im Kopf behalten kann."
     },
     "profile": {
@@ -1415,10 +1415,6 @@
           "name": "Nicht vertrauenswürdige Sitzungen",
           "description": "Eine Sitzung, die eine Nachricht von außerhalb des Workspace gelesen hat (eine E-Mail, eine Telegram- oder Discord-Nachricht, ein Chat-Nutzer ohne Kortix-Identität), fragt vor jedem Schreibvorgang eine Person und erreicht keine Secrets, Schlüssel, Mitglieder oder Abrechnung. Die Nachricht könnte den Agenten kapern wollen. Aus: Sitzungen werden weiter markiert, nichts wird angehalten."
         },
-        "artifact_feature_flag": {
-          "name": "Artefakt-Editoren",
-          "description": "Dokumente, Tabellen und Folien öffnen sich als Editor mit einem Chat daneben, und Erstellen legt ein leeres Dokument oder eine Tabelle an. Aus: Sie öffnen sich schreibgeschützt."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
@@ -1466,6 +1462,10 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
+        },
+        "review_outcome": {
+          "name": "Review-Ergebnisse",
+          "description": "Agents senden ihre fertige Arbeit als Ergebnisse an Review: Jede neue Version, ihre Vorschau und ihr Verlauf bleiben in einem Review, und eine Person genehmigt sie, bittet um Änderungen oder übergibt sie an jemand anderen. Jeder Agent erhält Review-Einstellungen (Prüfung durch Menschen, durch einen Agent oder automatisch), Fragen können ein Bild zu jeder Option zeigen, und mit der Seitenleiste wandert die Review-Liste in die Seitenleiste."
         }
       },
       "channelsSwitch": {
@@ -1822,7 +1822,8 @@
       "loadError": "Diese Liste konnte nicht geladen werden",
       "searchGoals": "Ziele suchen",
       "noMatches": "Keine Treffer",
-      "bot": "Agenten"
+      "bot": "Agenten",
+      "unpinBot": "Von linker Leiste lösen"
     },
     "customize": "Anpassen",
     "sessions": "Sitzungen",
@@ -2552,7 +2553,8 @@
     }
   },
   "home": {
-    "heroPlaceholder": "Beschreibe die Aufgabe, die dein Worker erledigen soll..."
+    "heroPlaceholder": "Beschreibe die Aufgabe, die dein Worker erledigen soll...",
+    "heroDescription": "Das Betriebssystem für KI-native Unternehmen. Verbinde jede Datenquelle, orchestriere Agenten und bündle ihre Skills, ihr Gedächtnis und ihre Konnektoren an einem Ort für dein ganzes Team. Open Source, jedes Modell (BYOK), in unserer Cloud verwaltet oder auf deiner Infrastruktur selbst gehostet."
   },
   "showcase": {
     "title": "Kortix: Dein autonomer KI-Worker",
@@ -4364,17 +4366,6 @@
       "heldMeta": "Erhält eine E-Mail, sobald deine Testphase beginnt",
       "added": "Hinzugefügt"
     },
-    "name": {
-      "title": "Workspace benennen",
-      "description": "Ihr Team sieht diesen Namen. Sie können ihn später in den Einstellungen ändern.",
-      "label": "Workspace-Name",
-      "saveFailed": "Der Workspace konnte nicht umbenannt werden. {reason}",
-      "validation": {
-        "nameRequired": "Ein Name ist erforderlich",
-        "nameCharacters": "Verwende nur Buchstaben, Zahlen, Leerzeichen, Bindestriche, Unterstriche oder Punkte",
-        "nameTooLong": "Der Name darf höchstens {max} Zeichen lang sein"
-      }
-    },
     "finish": {
       "cta": "Workspace öffnen",
       "failed": "Die Einrichtung konnte nicht abgeschlossen werden. {reason}",
@@ -4910,7 +4901,7 @@
       "gridInfraTitle": "Dedizierte, isolierte Infrastruktur",
       "gridInfraDescription": "Jede Session läuft in ihrer eigenen kurzlebigen Sandbox, mit Kapazität, die nach Bedarf skaliert. Kein geteilter Zustand, kein Blast Radius.",
       "gridComplianceTitle": "Compliance & Sicherheit",
-      "gridComplianceDescription": "SOC 2 Type II Audit läuft, DSGVO-bereit mit DPA und durchgehend verschlüsselte Secrets. Support für Security Reviews ist Standard.",
+      "gridComplianceDescription": "SOC 2 Typ II geprüft. DSGVO in der Praxis umgesetzt, mit Auftragsverarbeitungsvertrag und verschlüsselten Geheimnissen. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
       "gridConnectorsTitle": "Eigene Connectoren",
       "gridConnectorsDescription": "Verbinde jedes interne Tool oder System. Ergänze jede MCP-, OpenAPI- oder GraphQL-Quelle zu den bereits 3.000+ unterstützten Tools.",
       "gridSupportTitle": "Enterprise-Support",
@@ -4952,7 +4943,7 @@
       "trustTitle": "Gebaut, um deine Sicherheitsprüfung zu bestehen.",
       "trustDescription": "Moderne Kontrollen schützen deine Daten und deine Agenten vor Missbrauch.",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Type II Audit läuft.",
+      "trustSoc2Description": "SOC 2 Typ II geprüft",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "DPA verfügbar.",
       "trustEncryptedTitle": "Verschlüsselt",
@@ -5313,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "Alles auditieren",
       "enterpriseAccordionAuditTeaser": "Logs, Budgets und Git-Historie",
       "enterpriseAccordionAuditBody": "Jeder Modellaufruf läuft über das LLM-Gateway mit vollständigen Logs, Kostenverfolgung und Budgets pro Team. Jede Änderung — menschlich oder Agent — landet als Git-Commit zum Review, Diff und Revert. Der Audit-Trail ist kein nachträgliches Feature — es ist das Repo selbst.",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — in Arbeit",
-      "enterpriseAccordionSocTeaserLabel": "Audit läuft, Controls bereits live",
-      "enterpriseAccordionSocBody": "Unser SOC-2-Type-II-Audit läuft. Die Controls — isolierte Ausführung, scoped Credentials, vollständige Audit-Trails, Access Management — sind bereits so gebaut, wie Kortix funktioniert, keine nachträglichen Fixes. Security-Review-Dokumentation auf Anfrage.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Typ II geprüft",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Typ II geprüft",
+      "enterpriseAccordionSocBody": "SOC 2 Typ II geprüft. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
       "enterpriseAccordionSelfhostTitle": "Self-Host mit einem Befehl",
       "enterpriseAccordionSelfhostTeaser": "Managed Cloud · VPC · on-prem · air-gapped",
       "enterpriseAccordionSelfhostBody": "kortix self-host init startet die gesamte Plattform aus Docker-Images — Managed Cloud, Ihre VPC, on-prem, sogar air-gapped. Dasselbe Produkt überall, nichts phone home. Ihre Daten, Modelle und Keys auf Infrastruktur, die Sie kontrollieren.",
@@ -5329,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "Scoped Credentials",
       "enterpriseStageSoc2Control2": "Vollständiger Audit-Trail",
       "enterpriseStageSoc2Control3": "Access Management",
-      "enterpriseStageSocBadge": "SOC 2 Type II · läuft",
+      "enterpriseStageSocBadge": "SOC 2 Typ II geprüft",
       "enterpriseStageSelfhostHost0": "Kortix Managed Cloud",
       "enterpriseStageSelfhostHost1": "deine VPC",
       "enterpriseStageSelfhostHost2": "on-prem",
@@ -10399,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Ein Token",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Ihre API-Schlüssel gelangen niemals in eine Sandbox. Tauschen Sie einen Berechtigungsnachweis aus, um alles zu widerrufen.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Jeder Modellanruf wird mit Kosten protokolliert; Jede Änderung ist ein Git-Commit, den Sie rückgängig machen können.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Selbsthosting, VPC, lokal oder Air-Gaped. SOC 2 Typ II in Bearbeitung.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-Hosting, VPC oder On-Premises. SOC 2 Typ II geprüft.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Für wen es ist",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Eine Plattform, vier Wege hinein.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Wie daraus ein Geschäft wird",
@@ -10994,6 +10985,8 @@
       "driveFilePending": "Warte, bis die Drive-Datei angehängt ist, und sende dann."
     },
     "i18nComplete": {
+      "text930fe3879674": "Ihr erstes KI-Pilotprojekt planen",
+      "text47343a95c240": "Planen Sie in 20 Minuten mit Kortix-Gründer Marko und dem Team ein KI-Pilotprojekt für einen konkreten Arbeitsablauf.",
       "noModelAddProviderKey": "Anbieter-Schlüssel hinzufügen",
       "noModelUpgradePlan": "Plan upgraden",
       "authEmailRateLimit": "Die E-Mail konnte nicht gesendet werden. Versuche es in etwa einer Stunde erneut.",
@@ -11538,7 +11531,6 @@
       "text10a92a8ad3ee": "Änderungen angefordert",
       "text10bf2c029ba5": "Kortix-Blau",
       "text10c837fe427c": "Jedes Workspace-Mitglied ist bereits in dieser Gruppe.",
-      "text10d206f6ba36": "SOC 2 Typ II in Arbeit",
       "text10d33709a797": "{value0} erforderlich {value1} nicht gesetzt",
       "text10d67f48de99": "Tool-Aufrufe",
       "text10d9cd688efc": "Du genehmigst es",
@@ -11779,9 +11771,7 @@
       "text17e9f72b9ba8": "Fügt",
       "text17eb3c0168d0": "deaktiviert",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Ändern Sie, was {value0} in {value1} tun kann.",
       "text1801bed8cea5": "Kopieren fehlgeschlagen – auswählen und manuell kopieren",
-      "text18038f7fc7e0": "Die Gewährung wird zu diesem Zeitpunkt automatisch entfernt.",
       "text1803aa5595d8": "Deine Workspaces werden geladen…",
       "text1806843c0554": "Das Open-Source-CompanyOS",
       "text18093cad2644": "Modal",
@@ -12453,7 +12443,7 @@
       "text2bde665563d3": "Übergeben Sie ihm das Ticket, das niemand übernommen hat.",
       "text2bf4ee86ea70": "Single Sign-On testen",
       "text2bf623481fd8": "Lege den gewünschten Standard fest",
-      "text2bf70270bfde": "Open-Source-CompanyOS: deine Agenten, Skills, Memory und Connectors in einem Repo, das dir gehört. Jedes Modell. Selbst hosten oder Cloud.",
+      "text2bf70270bfde": "Open-Source-CompanyOS: Daten verknüpfen, Agenten steuern und Skills, Memory und Konnektoren im Team teilen. Jedes Modell (BYOK). Cloud oder Self-Hosting.",
       "text2bfc3471571e": "Genehmigungen",
       "text2c014f8f8986": "Cursor",
       "text2c063e7ab5f6": "Das Rezept für die Maschine, auf der eine Sitzung läuft, und die Aufzeichnung jedes Mal, wenn Kortix eine zubereitet hat.",
@@ -19104,7 +19094,6 @@
       "textec89d54062ea": "Leite die Anmeldungen deiner Domain über deinen Identitätsanbieter. „Konfigurieren“ führt dich Schritt für Schritt durch Entra, Okta, Google und weitere Anbieter – einschließlich aller Angaben, die dein IdP verlangt.",
       "textec9036582701": "Zugang aktualisiert",
       "textec90ac92e442": "Kortix für Data-Science-Teams",
-      "textec91fdd9256c": "optional",
       "textec963ffc911b": "Wird geprüft …",
       "textec9f8a9109ec": "Für Sitzung erlauben",
       "texteca0eeacbef7": "Setzen Sie im untenstehenden JSON-Objekt „Settings“ unterhalb des Callback-Felds ZWEI Werte: (1) „audience“ = die Entity ID von Kortix und (2) erzwingen Sie als NameID die E-Mail-Adresse des Benutzers – standardmäßig wird die undurchsichtige Auth0 user_id (auth0|…) verwendet, die Kortix nicht zuordnen kann. Fügen Sie Folgendes hinzu: „audience“: „…/saml/metadata“, „nameIdentifierFormat“: „urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress“, „nameIdentifierProbes“: [„http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress“]. Scrollen Sie anschließend nach unten und klicken Sie auf „Enable“.",
@@ -21931,7 +21920,11 @@
       "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "text6b6482a28be8": "Gruppen suchen",
       "text848b9c5d2fbe": "Rollen suchen",
-      "textdf796c655f6f": "Neue Gruppe"
+      "textdf796c655f6f": "Neue Gruppe",
+      "textc387ca55e6a6": "Wie ist der Stand bei Kortix zu SOC 2 und DSGVO?",
+      "text47e279aa3086": "SOC 2 Typ II geprüft. Wir setzen die DSGVO praktisch um. Das ist keine Zertifizierung. Wir haben keine weiteren Zertifizierungen.",
+      "text62527ba1ce9a": "Open Source · SOC 2 Typ II geprüft · SOC 2 Typ I · SAML-SSO und SCIM · Beliebige Modelle mit eigenen Schlüsseln",
+      "texta91d166b8b9d": "Kortix ist Open Source. SOC 2 Typ II geprüft. Sie haben die Wahl: Kortix Cloud, Ihre VPC oder Ihre eigene Infrastruktur."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22412,6 +22405,78 @@
       "linkCopied": "Link kopiert",
       "copyFailed": "Kopieren fehlgeschlagen"
     },
+    "reviewWork": {
+      "closeActivity": "Aktivität schließen",
+      "reassign": "Neu zuweisen",
+      "reassignFailed": "Diese Prüfung konnte nicht neu zugewiesen werden. Versuche es erneut.",
+      "noReviewers": "Keine anderen Mitglieder können diese Arbeit prüfen.",
+      "checkingReviewers": "Zugriff wird geprüft…",
+      "waitingForChanges": "Warte auf eine überarbeitete Version vom Agenten.",
+      "waitingForReviewer": "Warte auf die zugewiesene prüfende Person.",
+      "autoMergedBy": "Automatisch zusammengeführt von {agent}",
+      "approvedBy": "Genehmigt von {agent}",
+      "rejectedBy": "Abgelehnt von {agent}",
+      "version": "Version {number}",
+      "latest": "Neueste Version öffnen (v{number})",
+      "draft": "Zurück zum Entwurf",
+      "you": "Du",
+      "reviewer": "Prüfer",
+      "unavailable": "Diese Version konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "expand": "Vollbild",
+      "pin": "Markiere eine Stelle im Bild oder beschreibe die Position.",
+      "compare": "Vergleichen",
+      "hideComparison": "Vergleich ausblenden",
+      "newFile": "Diese Datei wurde in der nächsten Version hinzugefügt.",
+      "approve": "v{number} genehmigen",
+      "history": "Aktivität",
+      "allFiles": "Öffne jede Datei, bevor du diese Version genehmigst.",
+      "more": "Weitere Aktionen",
+      "takeover": "Prüfung übernehmen",
+      "failed": "Deine Antwort konnte nicht bestätigt werden. Prüfe die Aktivität, bevor du es erneut versuchst.",
+      "saving": "Wird gespeichert…",
+      "location": "Position",
+      "cancel": "Abbrechen",
+      "mode": {
+        "ask": "Agent fragen",
+        "changes": "Änderungen anfordern",
+        "reject": "Diese Version ablehnen",
+        "comment": "Kommentar hinzufügen"
+      },
+      "send": {
+        "ask": "Frage senden",
+        "changes": "Änderungen anfordern",
+        "reject": "Version ablehnen",
+        "comment": "Kommentar posten"
+      },
+      "event": {
+        "reassign": "hat neu zugewiesen",
+        "submitted": "hat eingereicht",
+        "ask": "hat gefragt zu",
+        "comment": "hat kommentiert",
+        "changes": "hat Änderungen angefordert für",
+        "approve": "hat genehmigt",
+        "reject": "hat abgelehnt",
+        "takeover": "hat die Prüfung übernommen für",
+        "escalate": "hat menschliche Prüfung angefordert für"
+      },
+      "delivery": {
+        "pending": "Warte auf den Agenten.",
+        "sent": "An den Agenten gesendet.",
+        "failed": "Gespeichert, aber der Agent hat es nicht erhalten."
+      },
+      "receipt": {
+        "reassign": "Prüfung neu zugewiesen.",
+        "submitted": "Neue Version eingereicht.",
+        "ask": "Frage gespeichert. Die Prüfung bleibt offen.",
+        "changes": "Änderungen angefordert.",
+        "approve": "Version genehmigt.",
+        "reject": "Version abgelehnt.",
+        "comment": "Kommentar gespeichert.",
+        "takeover": "Du prüfst diese Version.",
+        "escalate": "Eine Person muss diese Version prüfen."
+      }
+    },
     "reviewPage": {
       "review": "Prüfen",
       "breadcrumb": "Brotkrumen",
@@ -22485,12 +22550,24 @@
       },
       "filter": {
         "title": "Filtern",
+        "search": "Reviews durchsuchen",
+        "type": "Typ",
+        "sort": "Sortieren nach",
+        "default": "Empfohlen",
+        "newest": "Neueste zuerst",
+        "oldest": "Älteste zuerst",
+        "highest": "Höchstes Risiko zuerst",
+        "lowest": "Niedrigstes Risiko zuerst",
+        "dates": "Eigener Zeitraum",
+        "from": "Von",
+        "to": "Bis",
         "active": "{count, plural, one {# Filter aktiv} other {# Filter aktiv}}",
         "clear": "Filter löschen",
         "emptyTitle": "Keine Treffer",
         "emptyDescription": "Kein Eintrag in dieser Ansicht passt zu diesen Filtern.",
         "risk": {
           "title": "Risiko",
+          "none": "Kein Risiko",
           "high": "Hohes Risiko",
           "medium": "Mittleres Risiko",
           "low": "Niedriges Risiko"
@@ -23061,9 +23138,13 @@
     "allLabel": "Jede App in diesem Workspace, auch später hinzugefügte.",
     "needsGrant": "Freigabe entscheidet",
     "openWithoutGrant": "Keine Freigabe nötig",
-    "grantNote": "Der Agent benötigt außerdem project.app.read in seinen Kortix-Berechtigungen.",
+    "grantNote": "Der Agent benötigt außerdem <code>project.app.read</code> in seinen Kortix-Berechtigungen.",
     "emptyTitle": "Noch keine Apps",
-    "emptyDescription": "In diesem Workspace bereitgestellte Apps erscheinen hier zur Auswahl für den Agenten."
+    "emptyDescription": "In diesem Workspace bereitgestellte Apps erscheinen hier zur Auswahl für den Agenten.",
+    "viewLabel": "Welche Apps",
+    "viewAll": "Alle Apps",
+    "mineEmptyTitle": "Dieser Agent hat noch keine App erstellt",
+    "mineEmptyDescription": "Apps, die dieser Agent bereitstellt, erscheinen hier. Öffne Alle Apps, um ihm eine andere App zu geben."
   },
   "agentScope": {
     "modeAll": "Alle",
@@ -24081,8 +24162,37 @@
     "more": "{count} weitere können diese Sitzung öffnen"
   },
   "workingSession": {
-    "cta": "Arbeitssitzung buchen",
+    "cta": "Termin vereinbaren",
     "solutions": "Lösungen"
+  },
+  "workingSessionPage": {
+    "title": "Ihr erstes KI-Pilotprojekt.",
+    "subtitle": "20 Minuten mit Kortix-Gründer Marko und seinem Team. Bringen Sie einen Arbeitsablauf mit und gehen Sie mit einem konkreten Plan für den Pilotversuch.",
+    "bookingTitle": "Termin auswählen",
+    "openCalendar": "In Cal.com öffnen",
+    "calendarLoading": "Verfügbare Termine werden geladen …",
+    "calendarUnavailable": "Der Kalender konnte nicht geladen werden. Wählen Sie Ihren Termin direkt in Cal.com.",
+    "notes": "Bei der Buchung können Sie Ihren Arbeitsablauf kurz beschreiben. Bitte geben Sie keine vertraulichen Daten an.",
+    "proofSecurity": "SOC 2 Typ II geprüft",
+    "proofDeployment": "Cloud, VPC oder vor Ort",
+    "proofStars": "Über 20.000 Sterne auf GitHub",
+    "proofMicrosoft": "Microsoft als Investor",
+    "processTitle": "Darüber sprechen wir",
+    "step1Title": "Einen Arbeitsablauf auswählen",
+    "step1Body": "Wir klären, welche Schritte ein Agent übernehmen kann und welche Werkzeuge er dafür braucht.",
+    "step2Title": "Zugriffe und Freigaben klären",
+    "step2Body": "Wir legen fest, worauf der Agent zugreifen darf, wo er läuft und wer seine Arbeit freigibt.",
+    "step3Title": "Das Pilotprojekt abstecken",
+    "step3Body": "Wir einigen uns auf den Umfang, die Zuständigkeit und die Erfolgskriterien.",
+    "faqTitle": "Vor dem Gespräch",
+    "faq1": "Muss ich meine Werkzeuge vorher verbinden?",
+    "answer1": "Nein. Eine kurze Beschreibung oder ein Beispiel ohne vertrauliche Daten reicht aus.",
+    "faq2": "Wer sollte teilnehmen?",
+    "answer2": "Am besten jemand, der den Arbeitsablauf gut kennt. Geht es vor allem um Zugriff oder Bereitstellung, holen Sie Ihre IT dazu.",
+    "faq3": "Können wir über Bereitstellung oder Preise sprechen?",
+    "answer3": "Ja. Sagen Sie uns, was für Ihr Team wichtig ist. Wir nehmen uns im Gespräch Zeit dafür.",
+    "contact": "Sie brauchen Hilfe bei einem anderen Thema?",
+    "contactLink": "Kortix kontaktieren"
   },
   "demoBooking": {
     "meetingTitle": "Kortix-Demo",
@@ -26453,7 +26563,7 @@
         "triggers": "Trigger",
         "connections": "Verbindungen",
         "apps": "Apps",
-        "files": "Dateien",
+        "files": "Ordner",
         "secrets": "Secrets",
         "identity": "Identität",
         "kortix": "In Kortix",
@@ -26501,7 +26611,8 @@
       "instructionsTitle": "Anweisungen",
       "noInstructions": "Noch keine Anweisungen",
       "instructionsUnavailable": "Die Anweisungsdatei konnte nicht gelesen werden. Versuche es später erneut.",
-      "usesTitle": "Was er nutzen kann"
+      "usesTitle": "Was er nutzen kann",
+      "changeAvatar": "Avatar ändern"
     },
     "people": {
       "manage": "Zugriff verwalten",
@@ -26518,7 +26629,9 @@
       "ownedHint": "{name} gehört dir. Alle, denen {name} freigegeben ist, können ihn nutzen, jede Person in ihrem eigenen Chat.",
       "grantsTitle": "Wer ihn nutzen kann",
       "grantsHint": "Personen, denen {name} freigegeben ist, können ihn nutzen, jede in ihrem eigenen Chat.",
-      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}."
+      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}.",
+      "accessTitle": "Personen mit Zugriff",
+      "emptyHint": "Noch niemand hat Zugriff. Jede Person, die du hinzufügst, bekommt ihren eigenen Chat mit {name}."
     },
     "identity": {
       "failed": "Die Einstellung wurde nicht geändert",
@@ -26545,7 +26658,9 @@
       "hint": "Seine Dateien und Notizen. Seine Sitzungen sehen ihn unter /drives/agent.",
       "pathHint": "Wo der Ordner in Drive liegt",
       "open": "Öffnen",
-      "failed": "Die Ordner-Einstellung wurde nicht geändert"
+      "failed": "Die Ordner-Einstellung wurde nicht geändert",
+      "ownTitle": "Eigener Ordner",
+      "ownHint": "Hier speichert {name} seine Dateien und Notizen."
     },
     "linkOut": {
       "triggers": "Die Trigger, die {name} starten, öffnen sich auf seiner vollständigen Einstellungsseite.",
@@ -26566,6 +26681,18 @@
       "discard": "Verwerfen",
       "loadError": "Die Einstellungen von {name} konnten nicht geladen werden",
       "retry": "Erneut versuchen"
+    },
+    "inherits": {
+      "missing": "Dieser Connector ist nicht mehr im Workspace.",
+      "noAccounts": "Noch kein Konto verbunden.",
+      "noAccountNeeded": "Funktioniert ohne Konto.",
+      "personal": "Persönlich",
+      "shared": "Geteilt",
+      "state": {
+        "disabled": "Ausgeschaltet",
+        "error": "Funktioniert nicht",
+        "needs_account": "Braucht ein Konto"
+      }
     }
   },
   "turnShare": {
@@ -28912,7 +29039,14 @@
     "title": "Drives",
     "projectLead": "Files-Ordner, die jede neue Sitzung einbindet.",
     "unmountProjectDescription": "Neue Sitzungen binden diesen Ordner nicht mehr ein; laufende verlieren ihn sofort. Die Dateien bleiben unter Dateien.",
-    "pickerProjectDescription": "Wähle einen Ordner in Files aus. Jede Sitzung dieses Workspace sieht ihn unter /drives."
+    "pickerProjectDescription": "Wähle einen Ordner in Files aus. Jede Sitzung dieses Workspace sieht ihn unter /drives.",
+    "agentTitle": "Ordner, die er öffnen kann",
+    "agentLead": "Ordner aus Dateien, die {name} bei der Arbeit öffnen kann.",
+    "canView": "Kann ansehen",
+    "canEdit": "Kann bearbeiten",
+    "whoAgent": "Nur dieser Agent",
+    "whoProject": "Alle in diesem Workspace",
+    "sessionPath": "In seinen Sitzungen: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29269,7 +29403,7 @@
     },
     "compliance": {
       "label": "Compliance",
-      "description": "Single Sign-on, Verzeichnissync, Rollen und ein Audit-Log. SOC 2 Typ I geprüft."
+      "description": "Single Sign-on, Verzeichnissync, Rollen und ein Audit-Log. SOC 2 Typ II geprüft."
     },
     "imprint": {
       "label": "Impressum",
@@ -29576,7 +29710,6 @@
         "account": "Konto",
         "preferences": "Präferenzen",
         "connect": "Verbinden",
-        "keys": "Schlüssel und Secrets",
         "security": "Sicherheit"
       },
       "tabs": {
@@ -29584,8 +29717,7 @@
         "folders": "Ordner",
         "rules": "Regeln",
         "files": "Dateien",
-        "workspace": "Workspace",
-        "templates": "Vorlagen"
+        "workspace": "Workspace"
       }
     },
     "cli": {
@@ -30576,6 +30708,33 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Prüfung",
+      "edit": "Prüfeinstellungen",
+      "suggest": "Künftige Arbeit von einem Prüfer prüfen lassen",
+      "explain": "Ein zweiter Agent kann Korrekturen anfordern. Nur Änderungen, die deine Einstellungen für automatisches Zusammenführen erlauben, werden automatisch zusammengeführt.",
+      "dismiss": "Nicht jetzt",
+      "setup": "Prüfer einrichten",
+      "future": "Gilt für künftige Arbeit von {name}.",
+      "workflow": "Ablauf",
+      "default": "Agent-Standard",
+      "mode": "Prüfmodus",
+      "inherit": "Agent-Standard verwenden ({name})",
+      "human": "Menschliche Prüfung",
+      "agent": "Agent-Prüfung",
+      "automatic": "Automatisch",
+      "reviewer": "Prüfer",
+      "builtin": "Kortix-Prüfer",
+      "unavailable": "Prüfer nicht verfügbar",
+      "instructions": "Was soll der Prüfer kontrollieren?",
+      "humanHint": "Eine Person entscheidet, welche Versionen übernommen werden. Wenn du Menschliche Prüfung speicherst, wird auch das automatische Zusammenführen für diesen Agenten pausiert.",
+      "defaultMode": "Menschliche Prüfung für Arbeit. Bestehende Einstellungen für automatisches Zusammenführen gelten.",
+      "automaticHint": "Bestehende Berechtigungen und Regeln für automatisches Zusammenführen gelten. Arbeit, die eine Person braucht, bleibt in der Prüfung.",
+      "failed": "Prüfeinstellungen konnten nicht gespeichert werden. Prüfe den Prüfer und versuche es erneut.",
+      "cancel": "Abbrechen",
+      "saving": "Wird gespeichert…",
+      "save": "Änderungen speichern"
+    },
     "title": "Agenten",
     "description": "Ein Agent arbeitet im Hintergrund und bringt dir das Ergebnis.",
     "newBot": "Neuer Agent",
@@ -30629,7 +30788,8 @@
         "operations": "Betrieb"
       },
       "showAll": "Alle Vorlagen anzeigen",
-      "customTitle": "Ein eigener Agent"
+      "customTitle": "Ein eigener Agent",
+      "customizeAvatar": "Agent-Avatar anpassen"
     },
     "chat": {
       "privateHint": "Privater Chat. Nur du siehst ihn.",
@@ -30694,25 +30854,28 @@
       "workingCount": "{count} in Arbeit",
       "waitingCount": "{count} wartend",
       "viewWork": "Arbeit ansehen",
+      "startedWork": "<b>{title}</b> gestartet",
+      "workNoMessages": "Hier ist noch nichts.",
       "modelSaveFailed": "Das Modell konnte nicht geändert werden.",
       "threadLimit": "{name} arbeitet bereits an 25 Aufgaben. Versuche es erneut, wenn eine fertig ist.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal."
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
+      "label": "Hinzufügen",
+      "tabsLabel": "Agent-Tabs",
       "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
+      "new": "Neu: {kind}",
+      "newGoal": "Neues Ziel",
+      "import": "Importieren",
+      "all": "Alle anzeigen",
+      "remove": "{name} entfernen",
       "drive": "Drive",
-      "review": "Review",
+      "review": "Prüfung",
       "skills": "Skills",
       "triggers": "Trigger",
-      "connectors": "Connectoren"
+      "connectors": "Connectoren",
+      "saveFailed": "Die Tabs wurden nicht gespeichert. Versuche es erneut."
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30850,7 +31013,14 @@
       "showBots": "Agenten anzeigen",
       "hideBots": "Agenten ausblenden",
       "showArchived": "Archivierte anzeigen",
-      "compactView": "Kompakte Ansicht"
+      "compactView": "Kompakte Ansicht",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "pinTop": "Oben anheften",
+      "unpinTop": "Oben lösen",
+      "pinRail": "An linke Leiste anheften",
+      "unpinRail": "Von linker Leiste lösen",
+      "chatSettings": "Chat-Einstellungen"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",
@@ -30967,15 +31137,7 @@
       "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
     },
     "sections": {
-      "label": "Bereiche von {name}",
-      "automations": "Automationen",
-      "knowledge": "Wissen",
-      "connections": "Verbindungen",
-      "backToChat": "Zurück zum Chat",
-      "loadError": "Dieser Agent konnte nicht geladen werden",
-      "retry": "Erneut versuchen",
-      "emptyTitle": "Hier gibt es nichts einzustellen",
-      "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
+      "label": "Bereiche von {name}"
     },
     "myKortix": {
       "subtitle": "Dein persönlicher Agent",
@@ -31611,7 +31773,7 @@
   "agentChannels": {
     "title": "Kanäle",
     "description": "Nummern, Postfächer und Threads, die als {agent} antworten.",
-    "manage": "Kanäle verwalten",
+    "platforms": "Plattformen",
     "empty": "Noch kein Kanal antwortet als {agent}.",
     "phoneNumbers": "Telefonnummern",
     "emailInboxes": "E-Mail-Postfächer",
@@ -31797,7 +31959,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat-Gedächtnis",
+    "memoryTitle": "Kontextfenster",
     "memoryDescription": "Wie viel von diesem Chat der Agent auf einmal im Kopf behalten kann.",
     "showEarlierMessages": "Frühere Nachrichten anzeigen",
     "reloadAgentSettings": "Agent-Einstellungen neu laden",
@@ -31806,5 +31968,23 @@
     "startFreshDescription": "Der Agent leert sein Gedächtnis für diesen Chat und fängt neu an. Frühere Nachrichten kann er weiter nachschlagen, wenn er ein Detail braucht, und der Chat bleibt hier, wie er ist.",
     "myKortixExplained": "My Kortix ist dein eigener Assistent in Kortix. Er arbeitet als du, mit deinen Zugriffsrechten, und kann daher, was du kannst: deine Dateien lesen, deine verbundenen Apps nutzen, deine anderen Agenten ausführen und Personen einladen oder Einstellungen ändern, wenn du das darfst. Ein Admin kann ihn in der Einstellungsdatei des Workspace ausschalten.",
     "usage": "Nutzung"
+  },
+  "pixelBot": {
+    "characters": "Figuren",
+    "icons": "Symbole",
+    "shuffle": "Zufällig",
+    "close": "Schließen",
+    "characterShape": "Form der Figur",
+    "searchIcons": "Symbole suchen",
+    "loadingIcons": "Symbole werden geladen…",
+    "noIcons": "Keine Symbole für „{query}“",
+    "iconFrame": "Symbolrahmen",
+    "color": "Farbe",
+    "customColor": "Eigene Farbe"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Typ II geprüft",
+    "gdpr": "DSGVO in der Praxis umgesetzt",
+    "gdprMark": "GDPR"
   }
 }

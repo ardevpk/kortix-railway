@@ -5,12 +5,13 @@ import { useTranslations } from '@/i18n/use-translations';
 import Link from '@/components/site-link';
 import {
   useWorkingSessionCopy,
-  WORKING_SESSION_PATH,
+  useWorkingSessionHref,
 } from '@/features/contact/working-session-copy';
 import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { Band, PageFrame, PageHero } from '@/features/marketing/kit/page-frame';
+import { TrustBadges } from '@/features/marketing/kit/trust-badges';
 import { CONTACT_TRANSLATION_KEYS } from '@/i18n/contact-translation-keys.generated';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
 
@@ -46,7 +47,7 @@ const VALUE_PROPS = [
   },
   {
     title: 'Compliance',
-    desc: 'SOC 2 Type I verified.',
+    showBadges: true,
   },
   {
     title: 'Yours to own',
@@ -74,6 +75,7 @@ export default function ContactPage() {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   const valueProps = localizeUiCatalog(VALUE_PROPS, tI18nComplete, CONTACT_TRANSLATION_KEYS);
   const englishOnly = useEnglishOnly();
   const translatedTitle = `${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextSeeKortixRun82bdbdad')} ${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextYourCompanyS9f04147b')}`;
@@ -93,7 +95,7 @@ export default function ContactPage() {
                 </a>
               </MarketingButton>
               <MarketingButton size="md" className="hit-area-y-1" asChild>
-                <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
+                <Link href={workingSessionHref}>{working('cta')}</Link>
               </MarketingButton>
             </>
           }
@@ -119,10 +121,12 @@ export default function ContactPage() {
               </p>
             </div>
             <ul className="bg-card divide-y border-t lg:border-t-0 lg:border-l">
-              {valueProps.map(({ title, desc }) => (
+              {valueProps.map(({ title, desc, showBadges }) => (
                 <li key={title} className="flex flex-col gap-2 px-6 py-6 lg:px-11">
                   <h2 className="text-foreground text-base font-medium">{title}</h2>
-                  <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
+                  {showBadges ? <TrustBadges /> : (
+                    <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
+                  )}
                 </li>
               ))}
             </ul>

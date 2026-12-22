@@ -97,7 +97,7 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
   hideBack = false,
 }: {
   projectId: string;
-  /** The icon rail (`sidebar_rail`): no Back row (the rail is the way out). */
+  /** The icon rail (`kortix_v2_ux`): no Back row (the rail is the way out). */
   hideBack?: boolean;
   /**
    * The layer is on screen. Hidden, its links do not prefetch: under reduced
@@ -441,7 +441,8 @@ function SettingsSearch({
 
   return (
     <>
-      <div className="shrink-0 px-2">
+      {/* `pt-2`: the panel's inset above the search, and room for its focus ring, which the clipped panel would cut. */}
+      <div className="shrink-0 px-2 pt-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
