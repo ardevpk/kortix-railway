@@ -1,37 +1,15 @@
-Artifact editors for every workspace, Slack replies in the channel, and faster session switching
+Claude Opus 5.6, Sonnet 5.6 and Fable 5.2 on your Claude subscription
 
 ### New
 
-- Artifact editors are on for every workspace. Create docs, sheets and slides, import files, and give members edit access from the share dialog.
-- An agent can reply in a Slack thread and also show that reply in the channel. `kortix_slack.send_message` takes `reply_broadcast`, and `slack send` takes `--broadcast`.
-- Custom OpenAI-compatible reasoning models offer the effort levels their endpoint lists, such as `xhigh` and `max`, instead of only low, medium and high.
+- Claude subscriptions run Claude Opus 5.6, Sonnet 5.6 and Fable 5.2. Sessions already set to Opus, Sonnet or Fable move to the new version by themselves; Haiku stays on 5.5.
 
 ### Improved
 
-- A switch back to a recently opened session shows it again at once.
-- Sessions run pi 1.10.0.
-- The sessions list no longer loads the session detail code, so it opens faster.
-- Review starts loading a change's diff together with its record, so the diff shows sooner.
-- A session restore downloads each stored text once.
-- The composer shows the context window ring by default.
-- Slack conversations no longer fill the sidebar. Show them under Filters › Source.
-- New workspace secret links stay valid for 30 days.
-- Sign-up no longer asks for a workspace name before the card step.
-- Booking a working session starts with the calendar.
-- Where a session keeps its files on a workspace volume, Files lists, reads and changes them without starting a stopped computer.
-- In the config volume early access, a session finds every workspace file it may read in one read-only tree at `/opt/kortix/workspace`.
-- Third-party dependencies are updated to their patched versions.
+- Claude subscription models run on Claude Code 2.1.354. A session started before this release installs it on its first Claude turn.
+- The website shows the SOC 2 and GDPR badges on the homepage, in the footer and on the security page.
+- The homepage shows customer outcomes right after the case studies.
 
 ### Fixed
 
-- A stopped chat no longer shows as working.
-- A sub-agent opened in the side panel shows its own previews and attachments, and its `@` menu lists its own files.
-- Settings pages keep the same width when you switch between them.
-- Stop waits until the computer is confirmed off.
-- A short turn that the runtime picks up late now finishes.
-- A save or an upload over a script keeps it executable.
-- `kortix config pull` completes for a large configuration instead of hitting the API rate limit.
-- In the config volume early access, an agent session in view mode can read its agents and configuration again.
-- File changes in a session use the same permission checks on every path.
-- Mobile: inline code in iOS chat copies as text, not as an image.
-- Mobile: a new chat opens in place after its first message, and a double tap no longer creates two chats.
+- Workspaces with many agents load change requests, the review inbox and Files quickly again. Each of these reads now checks every agent's access in one database read instead of three reads per agent.
