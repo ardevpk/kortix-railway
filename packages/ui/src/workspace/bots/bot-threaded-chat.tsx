@@ -27,6 +27,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { openInChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { SessionDriveFilesScope } from '../../internal/files/session-drive-files';
 import { ProjectScope } from '../../internal/project-scope';
 import { randomUUID } from '../../internal/lib/utils/random-uuid';
@@ -43,6 +44,7 @@ import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
 import { BotChatSkeleton } from './bot-chat-skeleton';
+import { ReviewSettings } from './review-settings';
 import { BotModelSwitcher } from './bot-model-switcher';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import {
@@ -257,6 +259,8 @@ interface ThreadedSource {
   readBot: Pick<Bot, 'bot_id' | 'unread'>;
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
+  /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
+  onOpenWork?: (sessionId: string, title: string) => void;
   /** The conversation's top; `empty`: nothing follows it yet. */
   intro: (empty: boolean) => ReactNode;
   /** Sessions from before threads: their logs read above the first stored message. */
@@ -274,6 +278,11 @@ interface ThreadComposerProps {
   onSend: (text: string, files: { path: string }[]) => void;
 }
 
+/** A session the Agent started, in the chat's right panel (`ChatSidePanel`). */
+function openWorkInPanel(sessionId: string, title: string) {
+  openInChatSidePanel({ kind: 'session', sessionId, title });
+}
+
 /**
  * The threaded Agent chat (`BotChat.workers` present): the stored messages,
  * with no session mounted for the chat. The main column is one conversation
@@ -285,6 +294,8 @@ interface ThreadComposerProps {
  * new work (`continue_thread`): the server says which in the stored message.
  * `layout` draws the page around it (`BotLayout`).
  */
+
+
 export function BotThreadedChat({
   projectId,
   bot,
@@ -368,15 +379,20 @@ export function BotThreadedChat({
       readBot: bot,
       intro: () => <BotConversationEmpty bot={bot} />,
       background,
+      // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
+      onOpenWork: bot.builtin === true ? openWorkInPanel : undefined,
       history,
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
+        <>
+          <ReviewSettings suggest projectId={projectId} bot={bot} />
         <AgentMessageComposer
           projectId={projectId}
           agentFolder={agentFolder}
           modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
           {...props}
         />
+        </>
       ),
     }),
     [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],
@@ -513,11 +529,13 @@ function ThreadedConversation({
       workHref: '',
       sessionId: '',
       botId: source.botId,
+      agentName,
       onReply: canChat ? startReply : undefined,
       senderName,
       onShowMessage: showMessage,
+      onOpenWork: source.onOpenWork,
     }),
-    [enter, source.botId, canChat, startReply, senderName, showMessage],
+    [enter, source.botId, agentName, canChat, startReply, senderName, showMessage, source.onOpenWork],
   );
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 
