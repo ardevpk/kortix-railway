@@ -910,10 +910,6 @@ const catalog = {
           "name": "Untrusted sessions",
           "description": "A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held."
         },
-        "artifact_feature_flag": {
-          "name": "Artifact editors",
-          "description": "Docs, sheets and slides open as editors, with a chat beside them, and Create makes a blank doc or sheet. Off, they open read-only."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
@@ -961,6 +957,10 @@ const catalog = {
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "review_outcome": {
+          "name": "Review outcomes",
+          "description": "Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar."
         }
       },
       "channelsSwitch": {
@@ -1285,7 +1285,8 @@ const catalog = {
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Agents"
+      "bot": "Agents",
+      "unpinBot": "Unpin from left rail"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -2626,17 +2627,6 @@ const catalog = {
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
     },
-    "name": {
-      "title": "Name your workspace",
-      "description": "Your team sees this name. You can change it later in Settings.",
-      "label": "Workspace name",
-      "saveFailed": "Could not rename the workspace. {reason}",
-      "validation": {
-        "nameRequired": "Name is required",
-        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
-        "nameTooLong": "Name must be {max} characters or fewer"
-      }
-    },
     "finish": {
       "cta": "Open workspace",
       "failed": "Setup could not be finished. {reason}",
@@ -3426,9 +3416,7 @@ const catalog = {
       "text17cf41bd6a6f": "Busy right now — it will retry",
       "text17e9f72b9ba8": "Adds",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Change what {value0} can do in {value1}.",
       "text1801bed8cea5": "Copy failed - select and copy manually",
-      "text18038f7fc7e0": "The grant is removed automatically at this time.",
       "text1814e0a6cb50": "See available models",
       "text1815ae76cdc7": "Not deployed",
       "text1862f81ed9d6": "An agent needs your approval",
@@ -3643,7 +3631,7 @@ const catalog = {
       "text2bcb43cbc8f6": "view",
       "text2bd873d6c734": "Breadcrumb",
       "text2bdb956493fd": "Read the webhook handler",
-      "text2bf70270bfde": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+      "text2bf70270bfde": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
       "text2bfc3471571e": "Approvals",
       "text2c014f8f8986": "Cursor",
       "text2c063e7ab5f6": "The machine every session runs on.",
@@ -5981,7 +5969,6 @@ const catalog = {
       "textec3e7d0c8967": "System-wide notifications and the full-lockdown switch. A level takes effect the moment it is activated.",
       "textec5ba0abb717": "Access",
       "textec70b4a614bf": "Switch workspace",
-      "textec91fdd9256c": "optional",
       "textec963ffc911b": "Checking…",
       "textec9f8a9109ec": "Allow for session",
       "texteca47e3afa10": "Encrypted credentials kept out of your repository.",
@@ -7121,6 +7108,78 @@ const catalog = {
       "linkCopied": "Copied link",
       "copyFailed": "Could not copy"
     },
+    "reviewWork": {
+      "closeActivity": "Close activity",
+      "reassign": "Reassign",
+      "reassignFailed": "Could not reassign this review. Try again.",
+      "noReviewers": "No other members can review this work.",
+      "checkingReviewers": "Checking access…",
+      "waitingForChanges": "Waiting for a revised version from the agent.",
+      "waitingForReviewer": "Waiting for the assigned reviewer.",
+      "autoMergedBy": "Auto-merged by {agent}",
+      "approvedBy": "Approved by {agent}",
+      "rejectedBy": "Rejected by {agent}",
+      "version": "Version {number}",
+      "latest": "Open latest version (v{number})",
+      "draft": "Return to draft",
+      "you": "You",
+      "reviewer": "Reviewer",
+      "unavailable": "This version couldn’t load.",
+      "retry": "Retry",
+      "expand": "Full screen",
+      "pin": "Mark a point on the image or describe the location.",
+      "compare": "Compare",
+      "hideComparison": "Hide comparison",
+      "newFile": "This file was added in the next version.",
+      "approve": "Approve v{number}",
+      "history": "Activity",
+      "allFiles": "Open each file before approving this version.",
+      "more": "More actions",
+      "takeover": "Take over review",
+      "failed": "Couldn’t confirm your response. Check the activity before retrying.",
+      "saving": "Saving…",
+      "location": "Location",
+      "cancel": "Cancel",
+      "mode": {
+        "ask": "Ask agent",
+        "changes": "Request changes",
+        "reject": "Reject this version",
+        "comment": "Add comment"
+      },
+      "send": {
+        "ask": "Send question",
+        "changes": "Request changes",
+        "reject": "Reject version",
+        "comment": "Post comment"
+      },
+      "event": {
+        "reassign": "reassigned",
+        "submitted": "submitted",
+        "ask": "asked about",
+        "comment": "commented on",
+        "changes": "requested changes to",
+        "approve": "approved",
+        "reject": "rejected",
+        "takeover": "took over the review of",
+        "escalate": "requested human review of"
+      },
+      "delivery": {
+        "pending": "Waiting for the agent.",
+        "sent": "Sent to the agent.",
+        "failed": "Saved, but the agent hasn’t received it."
+      },
+      "receipt": {
+        "reassign": "Review reassigned.",
+        "submitted": "New version submitted.",
+        "ask": "Question saved. The review stays open.",
+        "changes": "Changes requested.",
+        "approve": "Version approved.",
+        "reject": "Version rejected.",
+        "comment": "Comment saved.",
+        "takeover": "You’re reviewing this version.",
+        "escalate": "A person needs to review this version."
+      }
+    },
     "reviewPage": {
       "review": "Review",
       "breadcrumb": "Breadcrumb",
@@ -7194,12 +7253,24 @@ const catalog = {
       },
       "filter": {
         "title": "Filter",
+        "search": "Search reviews",
+        "type": "Type",
+        "sort": "Sort by",
+        "default": "Recommended",
+        "newest": "Newest first",
+        "oldest": "Oldest first",
+        "highest": "Highest risk first",
+        "lowest": "Lowest risk first",
+        "dates": "Custom date range",
+        "from": "From",
+        "to": "To",
         "active": "{count, plural, one {# filter on} other {# filters on}}",
         "clear": "Clear filters",
         "emptyTitle": "Nothing matches",
         "emptyDescription": "No item in this view matches these filters.",
         "risk": {
           "title": "Risk",
+          "none": "No risk",
           "high": "High risk",
           "medium": "Medium risk",
           "low": "Low risk"
@@ -9643,7 +9714,7 @@ const catalog = {
         "triggers": "Triggers",
         "connections": "Connections",
         "apps": "Apps",
-        "files": "Files",
+        "files": "Folders",
         "secrets": "Secrets",
         "identity": "Identity",
         "kortix": "In Kortix",
@@ -9691,7 +9762,8 @@ const catalog = {
       "instructionsTitle": "Instructions",
       "noInstructions": "No instructions yet",
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
-      "usesTitle": "What it can use"
+      "usesTitle": "What it can use",
+      "changeAvatar": "Change avatar"
     },
     "people": {
       "manage": "Manage access",
@@ -9708,7 +9780,9 @@ const catalog = {
       "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
       "grantsTitle": "Who can use it",
       "grantsHint": "People granted {name} can use it, each in their own chat.",
-      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}.",
+      "accessTitle": "People with access",
+      "emptyHint": "No one has access yet. Each person you add gets their own chat with {name}."
     },
     "identity": {
       "failed": "Could not change the setting",
@@ -9735,7 +9809,9 @@ const catalog = {
       "hint": "Its files and notes. Its sessions see it at /drives/agent.",
       "pathHint": "Where the folder lives in Drive",
       "open": "Open",
-      "failed": "Could not change the folder setting"
+      "failed": "Could not change the folder setting",
+      "ownTitle": "Its own folder",
+      "ownHint": "Where {name} keeps its files and notes."
     },
     "linkOut": {
       "triggers": "The triggers that start {name} open on its full settings page.",
@@ -9756,6 +9832,18 @@ const catalog = {
       "discard": "Discard",
       "loadError": "Could not load the settings of {name}",
       "retry": "Try again"
+    },
+    "inherits": {
+      "missing": "This connector is no longer in the workspace.",
+      "noAccounts": "No account connected yet.",
+      "noAccountNeeded": "Works without an account.",
+      "personal": "Personal",
+      "shared": "Shared",
+      "state": {
+        "disabled": "Turned off",
+        "error": "Not working",
+        "needs_account": "Needs an account"
+      }
     }
   },
   "artifacts": {
@@ -11997,7 +12085,14 @@ const catalog = {
     "title": "Drives",
     "projectLead": "Files folders every new session mounts.",
     "unmountProjectDescription": "New sessions stop mounting this folder, and running ones lose it now. The files stay in Files.",
-    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives."
+    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives.",
+    "agentTitle": "Folders it can open",
+    "agentLead": "Folders from Files that {name} can open while it works.",
+    "canView": "Can view",
+    "canEdit": "Can edit",
+    "whoAgent": "Only this agent",
+    "whoProject": "Everyone in this workspace",
+    "sessionPath": "In its sessions: {path}"
   },
   "multiAgent": {
     "peer": {
@@ -12612,7 +12707,6 @@ const catalog = {
         "account": "Account",
         "preferences": "Preferences",
         "connect": "Connect",
-        "keys": "Keys and secrets",
         "security": "Security"
       },
       "tabs": {
@@ -12620,8 +12714,7 @@ const catalog = {
         "folders": "Folders",
         "rules": "Rules",
         "files": "Files",
-        "workspace": "Workspace",
-        "templates": "Templates"
+        "workspace": "Workspace"
       }
     },
     "models": {
@@ -13418,6 +13511,33 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Review",
+      "edit": "Review settings",
+      "suggest": "Let a reviewer check future work",
+      "explain": "A second agent can request fixes. Only changes allowed by your auto-merge settings can merge automatically.",
+      "dismiss": "Not now",
+      "setup": "Set up reviewer",
+      "future": "Applies to future work by {name}.",
+      "workflow": "Workflow",
+      "default": "Agent default",
+      "mode": "Review mode",
+      "inherit": "Use agent default ({name})",
+      "human": "Human review",
+      "agent": "Agent review",
+      "automatic": "Automatic",
+      "reviewer": "Reviewer",
+      "builtin": "Kortix reviewer",
+      "unavailable": "Reviewer unavailable",
+      "instructions": "What should the reviewer check?",
+      "humanHint": "A person decides which versions to accept. Saving Human review also pauses auto-merge for this agent.",
+      "defaultMode": "Human review for work. Existing auto-merge settings apply.",
+      "automaticHint": "Existing permissions and auto-merge rules apply. Work that needs a person stays in Review.",
+      "failed": "Could not save review settings. Check the reviewer and try again.",
+      "cancel": "Cancel",
+      "saving": "Saving…",
+      "save": "Save changes"
+    },
     "title": "Agents",
     "description": "An agent works in the background and brings you the result.",
     "newBot": "New agent",
@@ -13471,7 +13591,8 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "An agent of your own"
+      "customTitle": "An agent of your own",
+      "customizeAvatar": "Customize agent avatar"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -13536,6 +13657,8 @@ const catalog = {
       "workingCount": "{count} working",
       "waitingCount": "{count} waiting",
       "viewWork": "View work",
+      "startedWork": "Started <b>{title}</b>",
+      "workNoMessages": "Nothing here yet.",
       "modelSaveFailed": "Could not change the model.",
       "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
@@ -13554,7 +13677,8 @@ const catalog = {
       "review": "Review",
       "skills": "Skills",
       "triggers": "Triggers",
-      "connectors": "Connectors"
+      "connectors": "Connectors",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} details",
@@ -13692,7 +13816,14 @@ const catalog = {
       "showBots": "Show agents",
       "hideBots": "Hide agents",
       "showArchived": "Show archived",
-      "compactView": "Compact view"
+      "compactView": "Compact view",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "pinTop": "Pin to top",
+      "unpinTop": "Unpin from top",
+      "pinRail": "Pin to left rail",
+      "unpinRail": "Unpin from left rail",
+      "chatSettings": "Chat settings"
     },
     "home": {
       "templates": "Start from a template",
@@ -13809,15 +13940,7 @@ const catalog = {
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     },
     "sections": {
-      "label": "{name} sections",
-      "automations": "Automations",
-      "knowledge": "Knowledge",
-      "connections": "Connections",
-      "backToChat": "Back to chat",
-      "loadError": "This Agent could not load",
-      "retry": "Try again",
-      "emptyTitle": "Nothing to set here",
-      "emptyBody": "You cannot change this part of the Agent."
+      "label": "{name} sections"
     },
     "myKortix": {
       "subtitle": "Your personal agent",
@@ -13837,23 +13960,6 @@ const catalog = {
     }
   },
   "botTasks": {
-    "title": "Tasks",
-    "planning": "Planning the steps…",
-    "tabsLabel": "Task views",
-    "tabs": {
-      "all": "All",
-      "suggested": "Suggested",
-      "scheduled": "Scheduled"
-    },
-    "groups": {
-      "needs_you": "Needs you",
-      "failed": "Failed",
-      "ready": "Ready for review",
-      "working": "Working",
-      "scheduled": "Scheduled",
-      "suggested": "Suggested",
-      "done": "Done"
-    },
     "status": {
       "suggested": "Suggested",
       "needs_you": "Needs you",
@@ -13868,108 +13974,6 @@ const catalog = {
       "today": "{time}",
       "tomorrow": "Tomorrow {time}",
       "weekday": "{day} {time}"
-    },
-    "row": {
-      "markDone": "Mark “{title}” as done",
-      "more": "More actions for “{title}”",
-      "open": "Open",
-      "waiting": "Waiting for your answer",
-      "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
-    },
-    "add": {
-      "label": "Add a task",
-      "placeholder": "Add a task and {bot} starts on it",
-      "yourBot": "your agent",
-      "botPicker": "Choose the agent",
-      "botPicked": "Agent: {bot}. Choose another",
-      "botSearch": "Search agents"
-    },
-    "filter": {
-      "label": "Show the tasks of one agent",
-      "all": "All agents"
-    },
-    "empty": {
-      "title": "No tasks yet",
-      "description": "Add a task above, or start from a suggestion.",
-      "viewSuggestions": "View suggestions",
-      "nothingOpen": "Nothing open."
-    },
-    "emptyScheduled": {
-      "title": "Nothing scheduled",
-      "description": "Timed tasks and reminders show up here."
-    },
-    "suggested": {
-      "ask": "Suggest tasks",
-      "askBot": "Suggest more tasks",
-      "looking": "{bot} is looking for tasks…",
-      "lookingIn": "{bot} is looking through {apps}…",
-      "emptyTitle": "No suggestions yet",
-      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
-      "noneTitle": "Nothing to suggest right now",
-      "noneDescription": "{bot} says why in the chat.",
-      "noAppsTitle": "No app connected",
-      "noAppsDescription": "Connect an app so {bot} can find work for you.",
-      "connect": "Connect an app",
-      "start": "Start",
-      "startTask": "Start “{title}”",
-      "dismiss": "Dismiss “{title}”"
-    },
-    "loadFailed": "Tasks did not load",
-    "loadFailedDescription": "Check the connection, then try again.",
-    "tryAgain": "Try again",
-    "detail": {
-      "back": "Back to tasks",
-      "pager": "{index} of {total}",
-      "prev": "Previous task",
-      "next": "Next task",
-      "more": "Task actions",
-      "markDone": "Mark as done",
-      "rename": "Rename",
-      "renameLabel": "Task title",
-      "reopen": "Reopen",
-      "archive": "Archive",
-      "remindMe": "Remind me",
-      "remind": {
-        "hour": "In 1 hour",
-        "later": "Later today",
-        "tomorrow": "Tomorrow"
-      },
-      "remindPrompt": "Remind me about: {title}",
-      "updated": "Updated {time}",
-      "openInChat": "Open in chat",
-      "outputs": "Files from this task",
-      "reply": "Reply to task",
-      "starting": "The task is starting…",
-      "send": "Send",
-      "select": "Select a task to see its work.",
-      "notFound": "This task is not here",
-      "notFoundDescription": "It was archived, or it belongs to someone else.",
-      "loadFailed": "This task did not load",
-      "startTask": "Start task"
-    },
-    "toast": {
-      "done": "Marked as done",
-      "undo": "Undo",
-      "retry": "Retry",
-      "doneFailed": "The task was not marked as done",
-      "archived": "Task archived",
-      "archiveFailed": "The task was not archived",
-      "addFailed": "The task was not added",
-      "limit": "Too many tasks started. Try again at {time}.",
-      "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not reopened",
-      "replyFailed": "The reply was not sent",
-      "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "started": "Task started",
-      "startFailed": "The task was not started",
-      "dismissFailed": "The suggestion was not dismissed",
-      "dismissed": "Suggestion dismissed",
-      "suggestFailed": "The request did not reach {bot}",
-      "suggestLimit": "Start or dismiss a suggestion first",
-      "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -14423,7 +14427,7 @@ const catalog = {
   "agentChannels": {
     "title": "Channels",
     "description": "Numbers, inboxes and threads that answer as {agent}.",
-    "manage": "Manage channels",
+    "platforms": "Platforms",
     "empty": "No channel answers as {agent} yet.",
     "phoneNumbers": "Phone numbers",
     "emailInboxes": "Email inboxes",
@@ -14533,7 +14537,7 @@ const catalog = {
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat memory",
+    "memoryTitle": "Context window",
     "memoryDescription": "How much of this chat the agent can keep in mind at once.",
     "showEarlierMessages": "Show earlier messages",
     "reloadAgentSettings": "Reload agent settings",
@@ -14542,6 +14546,19 @@ const catalog = {
     "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
     "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
     "usage": "Usage"
+  },
+  "pixelBot": {
+    "characters": "Characters",
+    "icons": "Icons",
+    "shuffle": "Shuffle",
+    "close": "Close",
+    "characterShape": "Character shape",
+    "searchIcons": "Search icons",
+    "loadingIcons": "Loading icons…",
+    "noIcons": "No icons for “{query}”",
+    "iconFrame": "Icon frame",
+    "color": "Color",
+    "customColor": "Custom color"
   }
 };
 

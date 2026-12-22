@@ -45,6 +45,8 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'Kortix terms of service and privacy policy.': 'text460a8b327e17',
   'One platform, eight teams with completely different work. What sales, marketing, product, engineering, finance, people, IT and data science can each hand off — and what comes back.':
     'text1327d65dc73c',
+  'Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.':
+    'text2bf70270bfde',
   'Open positions at Kortix — FDE, GTM and MTS. Belgrade, Serbia and the US. We hire for prolonged ownership.':
     'text0f4827ef74ea',
   'Reach Kortix support by email or Discord, read the answers to the questions people ask most, and find the account deletion steps.':
@@ -93,4 +95,6 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'White-label: your AI product on Platinum.dev compute': 'texta0990a4a86dc',
   'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.':
     'text189a80625f24',
+  'Plan your first AI pilot': 'text930fe3879674',
+  'Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.': 'text47343a95c240',
 };

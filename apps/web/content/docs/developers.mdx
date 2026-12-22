@@ -1339,6 +1339,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `top_p` | number | the model's | Nucleus sampling. |
 | `steps` | integer, 1 or more | no limit | Model requests in one run. The request that reaches the limit gets no tools, so the model answers. |
 | `color` | string or `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info` | — | Accepted. Sessions do not use it. |
+| `avatar` | map | — | Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode). |
 | `options` | map | — | Accepted. Sessions do not use it. |
 | `tool_permissions` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`), for every tool or per tool, with glob patterns per tool. `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page. See [Tool permissions](#tool-permissions). |
 | `prompt` | string | — | The system prompt. Set `prompt` or `prompt_file`, not both. Not with `run`. |
@@ -2458,7 +2459,7 @@ Commands an agent uses:
 | --- | --- |
 | `kortix workspaces clone` | Clone the workspace repository. `/workspace` starts empty: a session gets no checkout. The sandbox also has `KORTIX_REPO_URL` and the session branch `KORTIX_BRANCH_NAME`. |
 | `kortix connectors call <slug> <action> [json]` | Call a connector action. See [Connectors](/docs/guide#connectors). |
-| `kortix secrets request <NAME>` | Mint a link, valid for 7 days, for a person to enter a secret value. |
+| `kortix secrets request <NAME>` | Mint a link for a person to enter a secret value. New runtime/connector links default to 30 days; website-login and provider-key links keep 7 days. `--expires <minutes>` overrides the lifetime, up to 30 days. Existing links keep their original expiry. |
 | `kortix secrets sync` | Pull this session's secrets and grants now. |
 | `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. It prints the outcome line: act on it (`kortix cr show <n>` prints it again). |
 | `kortix review submit --kind <kind> --title "<text>"` | Submit an output, a decision or a batch for review. |

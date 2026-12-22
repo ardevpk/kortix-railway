@@ -136,7 +136,7 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  */
 export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
-/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
+/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` and `sidebar_rail` into `kortix_v2_ux`. */
 export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
 export interface FeatureFlagDef {
@@ -219,6 +219,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // project. Since 2026-12-18 the workspace URL opens the workspace home, not
   // Review. A stored `experimental.review_home: false` is inert; the API still
   // sends `true` to older clients.
+  // `artifact_feature_flag` graduated (2026-12-21): docs, sheets and slides
+  // open as editors for every project, Create and the sidebar + make them, and
+  // a share to edit grants write (projects/lib/artifact-access.ts). A stored
+  // `experimental.artifact_feature_flag: false` is inert; the API still sends
+  // `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -745,17 +750,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'sidebar_rail',
+    // Withdrawn into `kortix_v2_ux` (2026-12-21, KRTX-5877): the icon rail is part of the v2 UX, one switch.
+    // It resolves exactly as `kortix_v2_ux` and is never listed. Its own stored override is inert (not in
+    // RENAMED_FROM): a project that turned the rail on alone has no rail until it turns v2 UX on, so a
+    // stored `experimental.sidebar_rail` never shows part of the v2 UX. Delete it once no released client reads it.
+    withdrawn: 'kortix_v2_ux',
     name: 'Sidebar rail',
     description:
-      'On desktop, a fixed icon rail sits beside the sidebar: the Kortix logo, Home, Agents, Artifacts, Review and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on Drive, Apps or Goals puts that page on the rail. Review shows a dot while something waits on you. With the panel collapsed, hovering Home, Agents, Artifacts or Customize shows the panel on that list.',
+      'On desktop, a fixed icon rail sits beside the sidebar. Withdrawn into v2 UX (`kortix_v2_ux`).',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
     enforcementNote:
-      'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
-      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+      'UI-ONLY. RESOLUTION: exactly `kortix_v2_ux` (withdrawn); a stored `experimental.sidebar_rail` counts for nothing. ' +
+      'The web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) reads `kortix_v2_ux` and mounts ProjectRail on desktop while it is on. ' +
+      'Mobile never shows the rail. No route reads it. Still sent in the experimental map and KORTIX_FEATURE_FLAGS, equal to `kortix_v2_ux`; nothing in the box reads it.',
   },
   {
     // The one switch for the v2 UX (Kortix core v2, Track 2; .agents/skills/learnings/work/kortix-core-v2/README.md).
@@ -780,7 +791,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
       'agent_chat_tasks (migration 20261211173254000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
       'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored messages of each chat. ' +
-      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar. ' +
+      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar, and on desktop the sidebar has the icon rail (`sidebar_rail` is withdrawn into this flag). ' +
       'Turning it off hides the Agents surfaces and the /Agents/<slug> Drive mount; a stored per-agent capability list stays enforced. No data is lost.',
   },
   {
@@ -1021,26 +1032,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
   },
   {
-    key: 'artifact_feature_flag',
-    name: 'Artifact editors',
-    description:
-      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. A Markdown file in the file viewers reads and edits as the same doc. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
-    // until they are tested further; slides join this flag when they are built.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
-      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
-      'a .md file in the file viewers (the Files preview, the session panel, a space file tab) in the same doc editor, read-only where the viewer saves nothing, ' +
-      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page, a .md file in the Markdown renderer ' +
-      'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
-      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
     key: 'canvas',
     name: 'Canvas',
     description:
@@ -1096,6 +1087,22 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'review_outcome',
+    name: 'Review outcomes',
+    description:
+      'Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/review-items with `work`, and a verdict on a review item that holds `work`, answer 403 `feature_disabled` when off (projects/routes/review-items.ts). ' +
+      'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
+      'BEHAVIORAL: off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(
@@ -1135,8 +1142,9 @@ export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = 
 
 /**
  * The key a write of `key` stores: the flag it is withdrawn into (`chat` ->
- * `channels`, `kortix_bot` -> `kortix_v2_ux`), else `key`. Released clients
- * still toggle by the old key (projects/routes/project-settings.ts).
+ * `channels`, `kortix_bot` and `sidebar_rail` -> `kortix_v2_ux`), else `key`.
+ * Released clients and operators still toggle by the old key: both write routes
+ * map it (projects/routes/project-settings.ts PATCH, admin/index.ts PUT).
  */
 export function featureFlagWriteKey(key: FeatureFlagKey): FeatureFlagKey {
   const into = FLAG_BY_KEY[key]?.withdrawn;
