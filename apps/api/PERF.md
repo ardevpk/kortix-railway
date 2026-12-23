@@ -31,12 +31,54 @@ The last two were measured later, on base `8f452f75`, with 241 requests a round.
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
+**Config release** (`config-releases/base-tip.ts`). Every running box asks once a minute, and each ask took a project lock and a row lock in a six-statement transaction, which also wrote to the WAL. A base tip proven inside the interval is now one read; everything else still goes through the lock. 19 to 15 statements per ask. Base `c28292f4`, 40 sessions of 4 workspaces. p50 / p95 / p99 in ms:
+
+| Rate | Requests a round | Base | Candidate | p99 gain |
+|---|---:|---|---|---:|
+| 30/s | 1,800 | 12.6/19.3/32.7, 11.5/21.9/32.7 | 10.3/19.4/29.5, 9.4/14.9/26.4 | 10% |
+| 60/s | 3,600 | 11.5/22.1/36.0, 11.4/23.5/35.1 | 10.0/19.3/29.9, 9.5/19.8/31.2 | 11% |
+
+A first run at 60/s is discarded: the disk of the test computer stopped the database for 13 s in one base round.
+
+**Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
+
+| Search | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| sidebar (`parent=root`), little or no match | 1227/1299/1563, 1221/1274/1292 | 582/597/609, 590/702/845 | 35% |
+| every session, no match | 1175/1363/2098, 1186/1246/1292 | 567/589/623, 567/585/664 | not claimed, base noise 805 |
+| plain list, 10/s, control | 38/47/59, 38/50/56 | 38/47/56, 39/47/57 | no change |
+
+It still visits every session. With the records on a cold disk the first search took over 25 s on both. A stored, indexed search text would end that; it needs a migration.
+
 - **Session costs** (`shared/session-costs.ts`). The page is picked by spend, then its rows get their full figures. Predicted: under 90 ms p50. A first version that read compute spend per shown session was three times slower.
 - **Cost by project** (`shared/cost-rollups.ts`). Rows collapse per session before they are grouped by project.
 
 **All endpoints together**, 60/s for 180 s, 10,800 requests a round, before the last two changes: p50 8.9/9.1 to 8.7/8.2 ms, p95 77/77 to 46/43 ms, p99 192/195 to 85/80 ms. No errors, no dropped arrivals.
 
 **One at a time**, 265 endpoints at 80 requests a round: p99 is then the second slowest request, and two rounds understate its noise. 16 endpoints looked slower; with 1,200 requests a round, none did. Use at least 1,200 for a p99 verdict on a fast endpoint.
+
+**One change request** (`projects/routes/change-requests.ts`). The Git credential is read only for an open request, the read filter only for a closed one: the filter tests every open suggestion of the workspace. A member's read of a merged request runs 5 statements, not 12. Base `c28292f4`, 24 open suggestions, 1,200 requests a round at 20/s. p50 / p95 / p99 in ms:
+
+| Request | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| merged | 15.1/24.7/36.0, 15.4/30.8/40.6 | 8.9/16.9/27.3, 9.0/14.8/28.6 | 21% |
+| closed | 17.3/30.5/39.5, 21.0/37.5/55.0 | 14.3/23.3/34.8, 14.0/23.9/32.9 | not claimed, base noise 15 |
+| open | 29.7/47.1/58.2, 29.3/50.5/73.2 | 26.0/42.2/51.7, 29.8/47.6/62.4 | no change |
+
+Predicted from the code: about 89 statements before. Measured: 12. Git itself is not in these numbers, the fixture has no upstream.
+
+**Drive listing in a session** (`drives/service.ts` `planSessionDrives`). A session that is not its person's own private one plans its folders on every Drive request. The plan read the project row three times, and its route read the drive, the session, the grants and the private folders a second time. Each is now read once and passed on: 33 to 25 statements. Base `6b839516`, 60 agent folders, 40 channels, 6 sessions, 1,220 requests a round at 20/s, 4 alternating rounds a version on the same cores. Range of the rounds in ms:
+
+| Database | | Base | Candidate | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away, as in prod | p50 | 265 to 276 | 166 to 169 | |
+| | p99 | 329 to 389 | 193 to 202 | 38% |
+| same machine | p50 | 17.9 to 19.0 | 15.6 to 17.4 | |
+| | p99 | 38.3 to 40.6 | 35.3 to 38.3 | not claimed |
+
+A person's own session does not use the plan here: no change in either test.
+
+**Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
