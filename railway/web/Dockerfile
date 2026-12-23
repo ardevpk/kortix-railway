@@ -34,8 +34,31 @@ RUN pnpm build
 RUN mkdir -p .next/standalone/apps/web/public \
              .next/standalone/apps/web/.next/static && \
     cp -a public/. .next/standalone/apps/web/public/ && \
-    cp -a .next/static/. .next/standalone/apps/web/.next/static/ && \
-    test -s .next/standalone/apps/web/public/react-xlsx/duke_sheets_wasm_bg.wasm
+    cp -a .next/static/. .next/standalone/apps/web/.next/static/
+
+# Verify the staged standalone output contains every required runtime asset.
+RUN set -e; \
+    test -s .next/standalone/apps/web/server.js; \
+    test -d .next/standalone/apps/web/.next/static; \
+    for asset in \
+      public/react-xlsx/duke_sheets_wasm_bg.wasm \
+      public/react-docx/docx_wasm_bg.wasm \
+      public/pdfium/pdfium.wasm \
+      public/maplibre/maplibre-gl-worker.mjs \
+      public/maplibre/maplibre-gl-shared.mjs \
+      public/emojibase/en/data.json \
+      public/emojibase/en/messages.json \
+      public/docs/index.html \
+      public/docs/audit-actions/index.html \
+      public/offline.html \
+      public/sw.js \
+    ; do \
+      test -s ".next/standalone/apps/web/${asset}" || { \
+        echo "Missing standalone asset: ${asset}" >&2; \
+        exit 1; \
+      }; \
+    done
+
 
 FROM node:22-slim AS runner
 
@@ -51,6 +74,55 @@ COPY --chown=nextjs:nodejs --from=build /app/apps/web/.next/standalone ./
 COPY apps/web/docker-entrypoint.sh /docker-entrypoint.sh
 COPY apps/web/scripts/hydrate-environment-secret.mjs /hydrate-environment-secret.mjs
 RUN chmod +x /docker-entrypoint.sh
+
+# Verify the final image contains every required runtime asset.
+RUN set -e; \
+    test -s /app/apps/web/server.js; \
+    test -d /app/apps/web/.next/static; \
+    for asset in \
+      public/react-xlsx/duke_sheets_wasm_bg.wasm \
+      public/react-docx/docx_wasm_bg.wasm \
+      public/pdfium/pdfium.wasm \
+      public/maplibre/maplibre-gl-worker.mjs \
+      public/maplibre/maplibre-gl-shared.mjs \
+      public/emojibase/en/data.json \
+      public/emojibase/en/messages.json \
+      public/docs/index.html \
+      public/docs/audit-actions/index.html \
+      public/offline.html \
+      public/sw.js \
+    ; do \
+      test -s "/app/apps/web/${asset}" || { \
+        echo "Missing runtime asset: ${asset}" >&2; \
+        exit 1; \
+      }; \
+    done
+
+# Remove copied env files. Railway runtime env vars and the entrypoint rewrite
+# mechanism must take precedence.
+RUN rm -f \
+    /app/.env \
+    /app/apps/web/.env \
+    /app/apps/web/.env.local \
+    /app/apps/web/.env.production \
+    /app/apps/web/.env.keys
+
+# Optional security hardening: the runtime only needs node/sed/grep/find.
+# Remove package-manager entry points from the production image.
+RUN rm -rf \
+    /usr/local/lib/node_modules/npm \
+    /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm \
+    /usr/local/bin/npx \
+    /usr/local/bin/corepack \
+    /usr/local/bin/pnpm \
+    /usr/local/bin/yarn \
+    /usr/local/bin/yarnpkg
+
+# Verify the hardening did not remove the runtime binary.
+RUN test -x /usr/local/bin/node && \
+    test ! -x /usr/local/bin/npm && \
+    test ! -x /usr/local/bin/corepack
 
 USER nextjs
 
