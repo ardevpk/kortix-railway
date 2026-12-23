@@ -31,8 +31,11 @@ WORKDIR /app/apps/web
 RUN pnpm build
 
 # Standalone output does not include public/ or .next/static — stage them in.
-RUN cp -r public .next/standalone/apps/web/public && \
-    cp -r .next/static .next/standalone/apps/web/.next/static
+RUN mkdir -p .next/standalone/apps/web/public \
+             .next/standalone/apps/web/.next/static && \
+    cp -a public/. .next/standalone/apps/web/public/ && \
+    cp -a .next/static/. .next/standalone/apps/web/.next/static/ && \
+    test -s .next/standalone/apps/web/public/react-xlsx/duke_sheets_wasm_bg.wasm
 
 FROM node:22-slim AS runner
 
