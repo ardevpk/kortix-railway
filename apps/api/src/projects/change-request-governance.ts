@@ -10,6 +10,7 @@
 import type { AgentGrantMap } from '../iam/agent-grant-map';
 import { grantsOfManifestText } from './agents/grants';
 import { agentsChangedByConfig, manifestAgentNames, requiredManifestActions } from './change-request-policy';
+import { isContentPath } from './config-source/config-paths';
 import { validateRef } from './git-ref';
 import { blobIdsOfChanges, DIFF_BLOB_FETCH_MAX_BYTES, parseRawDiff, type RawChange } from './git/commits';
 import { readManifestFromRepo } from './git/files';
@@ -227,13 +228,15 @@ async function agentsChangedWithClosure(
   headText: string | null,
   changedPaths: readonly string[],
 ): Promise<string[] | null> {
-  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath);
+  // Only app source counts differently with one tree: no other change asks for the flag.
+  const oneTree = changedPaths.some((path) => isContentPath(path) && !isContentPath(path, { oneTree: true })) && (await (await import('./config-source')).configOneTreeFlag(project));
+  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, undefined, oneTree);
   if (first === null || first.includes('*') || changedPaths.length === 0) return first;
   try {
     const { agentReleaseClosure } = await import('../config-releases/builder');
     const closure = new Set<string>();
     for (const commit of new Set(commits)) for (const path of await agentReleaseClosure(project, repoPath, commit)) closure.add(path);
-    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure);
+    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure, oneTree);
     if (named === null || named.includes('*')) return named;
     // A file one agent's registry entry owns can ship in another agent's
     // release too (a skill that links into it): each agent whose own release

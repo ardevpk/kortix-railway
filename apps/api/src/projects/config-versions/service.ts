@@ -217,7 +217,9 @@ import {
   type ConfigChangeHoldRule,
   type ConfigChangeOutcome,
 } from '../config-source/apply-change';
-import { isContentPath } from '../config-source/config-paths';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { isContentPath, type ConfigPathRules } from '../config-source/config-paths';
+import { configOneTreeFlag } from '../config-source/one-tree';
 import { ConfigVersionInvalidError, VOLUME_VERSION_ID, type ConfigTreeEntry } from '../config-source/types';
 import {
   CONFIG_SAVE_MAY_HAVE_LANDED,
@@ -1004,6 +1006,9 @@ async function headAnswer(cv: ConfigVolume, projectId: string, head: string, dea
 export async function submitConfigChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, deadline?: AbortSignal): Promise<ConfigWriteAnswer> {
   const tooLarge = changeBoundsRefusal(change);
   if (tooLarge) return writeRefusal(tooLarge);
+  const bytesRefused = await plainFilesOnly(project, change);
+  if ('ok' in bytesRefused) return bytesRefused;
+  change = bytesRefused;
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenWriteRefusal(writer, hidden);
   // A session's removal of a file it may not read answers as one of a missing file: never whether the config holds it.
@@ -1011,6 +1016,18 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
   if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
   return writeChange(writer, project, change, undefined, deadline, true);
+}
+
+/**
+ * `change` as `project` takes it: bytes and modes with `config_one_tree` on;
+ * else text only (422 `config_file_not_text` naming the others), each file
+ * with the mode it has.
+ */
+async function plainFilesOnly(project: ProjectRow, change: ConfigChange): Promise<ConfigChange | ({ ok: false } & ConfigRouteRefusal)> {
+  if (!change.files.some((f) => f.bytes || f.mode !== undefined) || (await configOneTreeFlag(project))) return change;
+  const binary = change.files.filter((f) => f.bytes && textOf(f.bytes) === null).map((f) => f.path);
+  if (binary.length) return refusal(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files are not UTF-8 text; a config change writes text only. Nothing was saved.', { paths: binary });
+  return { ...change, files: change.files.map(({ path, content }) => ({ path, content })) };
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */
@@ -1124,17 +1141,17 @@ async function withinChangeBounds(count: () => Promise<void>): Promise<({ ok: fa
 }
 
 /** The request's restore paths, normalized; a refusal naming the ones that name no file or name workspace content (`memory/`, `apps/<slug>/`). */
-function restoreScope(paths: string[]): string[] | ({ ok: false } & ConfigRouteRefusal) {
+function restoreScope(paths: string[], tree: Pick<ConfigPathRules, 'oneTree'>): string[] | ({ ok: false } & ConfigRouteRefusal) {
   const normalized = paths.map((path) => {
     try {
       const p = normalizeTreePath(path);
-      return p && !isContentPath(p) ? p : null;
+      return p && !isContentPath(p, tree) ? p : null;
     } catch {
       return null;
     }
   });
   const bad = paths.filter((_, i) => !normalized[i]);
-  if (bad.length) return refusal(400, 'config_path_invalid', 'A restore path names one config file, relative to the config root; memory/ and apps/<slug>/ are workspace content.', { paths: bad });
+  if (bad.length) return refusal(400, 'config_path_invalid', `A restore path names one config file, relative to the config root; ${tree.oneTree ? 'memory/ is' : 'memory/ and apps/<slug>/ are'} workspace content.`, { paths: bad });
   return [...new Set(normalized as string[])];
 }
 
@@ -1168,7 +1185,8 @@ export async function restoreConfig(
   if (invalid) return { ok: false, ...invalid };
   const head = cv.head!;
   if (!(await readVersion(cv, request.version, deadline))) return versionNotFound(request.version);
-  const scope = request.paths ? restoreScope(request.paths) : null;
+  const tree = { oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') };
+  const scope = request.paths ? restoreScope(request.paths, tree) : null;
   if (scope && 'ok' in scope) return scope;
   const hidden = await writer.hiddenAt([request.version]);
   if (scope && hidden && scope.some(hidden)) return hiddenWriteRefusal(writer, hidden);
@@ -1176,7 +1194,7 @@ export async function restoreConfig(
   const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([request.version]) : null;
   const left: HiddenPaths = unreadable ? (path) => !!hidden?.(path) || unreadable(path) : hidden;
   const given = scope ? new Set(unreadable ? scope.filter((path) => !unreadable(path)) : scope) : null;
-  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path) && !left?.(path));
+  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path, tree) && !left?.(path));
   const tally = new ChangeTally('restore', deadline);
   /** Each file of the scope the version and the head hold differently: its side at the version (`from`) and at the head (`to`). */
   const differ = new Map<string, ConfigFileChange>();
