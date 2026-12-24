@@ -1,6 +1,5 @@
-Faster Files and change requests in large workspaces
+Volume-backed workspace files across web and desktop
 
-### Fixed
-- Files and change requests stay quick in workspaces where many agents have shared folders. Each list now checks every agent's access in one database read, instead of two reads per agent.
-- A long session with many change-request links no longer slows down its workspace. Each change-request card checks for updates only while it is on screen, and loads its file counts when you scroll to it.
-- A file pushed to GitHub reaches Files even when storage turns the first write away for a moment. The next sync pass writes it, instead of leaving it out until the file changes again.
+Web, desktop, SDK, CLI, TUI and mobile read session files from the durable Workspace Volume across running, stopped and removed compute. Adds bounded volume search, same-origin ranged media, and private preview delivery without waking a sandbox.
+
+Includes the post-merge fixes: volume search audit labels, the SDK route contract, running HTML preview from the volume, editor save conflicts, faster workspace reads, and the private regex worker channel.
