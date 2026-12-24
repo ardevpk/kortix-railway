@@ -39,11 +39,15 @@ export {
   type ConfigWriteResult,
   type ConfigWriter,
 } from './config-source';
+export { configOneTreeFlag } from './config-source';
+
+// Whether a sandbox credential acts on a session (consumed by config-releases/sandbox-session).
+export { sandboxTokenMayActOnSession } from './lib/sandbox-token-session';
 
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
 // `whileIndexPending`: a read right after a commit, again while storage builds its file index.
-export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
+export { CONFIG_LIST_PAGE_ENTRIES, CONFIG_LISTING_TOO_LARGE_CODE, configFileChanges, findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
 
 // Git-proxy public API (consumed by ../git-proxy).
 export {
@@ -88,6 +92,8 @@ export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert'
 
 // Chat (`chat`): a thread's board of the chat's other threads (consumed by the turn-start path).
 export { chatThreadBoardTurn } from './lib/chat-threads';
+// Slack's "Switch agent" in a thread: the one session agent switch (KRTX-5912). The proxy loads a switched agent before a turn.
+export { loadSwitchedAgent, switchSessionAgentAs } from './lib/session-agent-switch';
 export { sessionWhereTurn } from './lib/session-where';
 // The phone channel binds a conversation's session to its number's account.
 export { ensureChannelAccountSessionBinding } from './lib/session-connector-bindings';
@@ -157,6 +163,23 @@ export async function settleConfigImportAfterSwitch(
   const { settleConfigImportAfterSwitch: settle } = await import('./config-volume/import');
   return settle(...args);
 }
+
+// The switch to `config_one_tree` moves `/Project` onto the config volume, and never goes back (One Tree Plan P5; consumed by feature-flags/write.ts and scripts/config-volume-import.ts).
+export type { OneTreeOptions, OneTreeReport } from './one-tree/move';
+export { destinationOf } from './one-tree/paths';
+export { RepoFileNotFoundError } from './git/files';
+export { ONE_TREE_ROUTE_LIMITS, OneTreeRefusedError, oneTreeHttpAnswer } from './one-tree/errors';
+export function loadOneTreeMove(): Promise<typeof import('./one-tree/move')> {
+  return import('./one-tree/move');
+}
+/** The job `one-tree-switch` (worker/jobs/one-tree-switch.ts). */
+export function loadOneTreeRecovery(): Promise<typeof import('./one-tree/recover')> {
+  return import('./one-tree/recover');
+}
+export async function switchToOneTree<T>(...args: [projectId: string, write: () => Promise<T>, opts?: import('./one-tree/move').OneTreeOptions]): Promise<import('./one-tree/move').OneTreeSwitch<T>> {
+  return (await loadOneTreeMove()).switchToOneTree(...args);
+}
+export { refuseOneTreeOff } from './one-tree/off';
 
 // The switch of `path_access` to on first moves every agent into its own file (Drive-style Access Plan A1.2;
 // consumed by feature-flags/write.ts and the two `features` routes, which answer `agentSplitHttpAnswer`).
@@ -297,6 +320,7 @@ export {
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
   CONFIG_VOLUME_ROUTE,
+  configTreeCallerOf,
   loadProjectForUser,
   projectCapabilityAllowed,
 } from './lib/access';
@@ -448,7 +472,7 @@ export { savedProjectConfig, scheduleConfigSummary } from './config-summary/serv
 // sandbox-proxy/forward/abort-authority.ts).
 export { readRunningTurn, sessionLifecycleStandingFor, turnPrompterOf } from './session-lifecycle/turn-stop-authority';
 // A chat's /stop and /new: the source of the running turn's prompt (consumed by channels/core/commands.ts).
-export { turnPromptSource } from './lib/notification-recipients';
+export { turnPromptSource, turnMatchesFollowUp } from './lib/notification-recipients';
 // Who may rewind a session (consumed by sandbox-proxy/forward/forward-to-sandbox.ts).
 export { mayRewindSession } from './session-lifecycle/rewind-authority';
 // Wakes the first prompts waiting on a box that went active on any replica (consumed by bootstrap.ts).
@@ -486,9 +510,9 @@ export {
 } from './git/push-manifest-check';
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
-export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+export { levelReadRules, refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
 // Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
-export { isContentPath } from './config-source/config-paths';
+export { isContentPath, isRuntimeConfigPath } from './config-source/config-paths';
 // The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
 export { buildResourceDenier, skillId } from './lib/project-resources';
 // The agents whose configuration a caller may not read (consumed by the connector access views).
@@ -596,3 +620,5 @@ export {
 
 // Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';
+
+export { activeTurnAuthorityPredicate } from './reaping/box-queries';

@@ -858,6 +858,18 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
   },
   {
+    key: 'memory_v2',
+    name: 'Memory v2',
+    description: 'One workspace wiki, with per-agent and personal pages stored in Files.',
+    stability: 'experimental',
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    requires: 'config_volume',
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, the Memory shortcut in Files, and turn indexes. ' + GENERIC_SURFACES_NOTE,
+  },
+  {
     key: 'change_request_automerge',
     name: 'Change request auto-merge',
     description:
@@ -948,6 +960,33 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'A stored `false` (an operator rollback) keeps one workspace off. ' + GENERIC_SURFACES_NOTE +
       ' KORTIX_PATH_ACCESS=off is the kill switch (the flag resolves off for every project, whatever is stored, and ' +
       'nothing switches); there is no `on`.',
+  },
+  {
+    key: 'config_one_tree',
+    name: 'One tree',
+    description:
+      "Every file of this workspace's repository but memory/ lives on its config volume at its repository path, and is shared like config: per file or folder, with people, teams and agents. There is no /Project folder. Needs Drive-style access. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    // Never a default while the One Tree Plan runs (.agents/skills/learnings/work/one-tree/README.md).
+    platformDefault: () => false,
+    // `path_access` requires `config_volume`, so one tree needs both.
+    requires: 'path_access',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for
+    // the length of the One Tree Plan; its last phase deletes `/Project` and
+    // makes this the behavior of `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL (One Tree Plan P1, P3, P5, P6, P7): with the flag on, the path rules of the config volume ' +
+      '(config-source/config-paths.ts, `ConfigPathRules.oneTree`) give every repository path but memory/ a place on the volume: ' +
+      'a path no config reader reads has the class `tree`, and memory/ is the only content. A config release ships ' +
+      'only the paths a config reader reads (`isRuntimeConfigPath`). Turning it on moves the workspace first (projects/one-tree/move.ts, on every write path): ' +
+      'the files of /Project to the volume, /Project/Memory to /Memory, and the access on them; a refusal leaves the flag off. /Project then stays in storage as a hidden backup. ' +
+      'Once on, neither this flag nor one it needs goes off (`one_tree_off_refused`). Off, the split stays: config on the volume, the rest in /Project. ' +
+      GENERIC_SURFACES_NOTE,
   },
   {
     key: 'agent_vault',

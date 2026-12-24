@@ -202,6 +202,7 @@ import {
   CONFIG_PATH_PATHSPEC,
   type ConfigAuthor,
   type ConfigChangeApplied,
+  CONFIG_FILE_NOT_TEXT_CODE,
   type ConfigChangeFile,
   type ConfigChangeRefused,
   type ConfigVersionId,
@@ -210,6 +211,7 @@ import type { AgentGrant } from '@kortix/db';
 import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, RESOURCE_NOUNS, type ResourceCollection, isOwnResourceFile, isResourceFileStem, newManifestErrors, parseManifestText, resourceFilePath, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
 import { withoutListedNames } from '../lib/manifest-health';
 import { structuredPatch } from 'diff';
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
 import { projectMetadataOf } from '../../feature-flags/for-project';
@@ -299,12 +301,12 @@ import type { DeclaredResources } from '../lib/resource-config-at';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, openedPath, promptFileAgents } from './config-paths';
+import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, openedPath, promptFileAgents, type ConfigPathRules } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
-import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
+import { configOneTreeFlag, configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
 
 /** The most saves one change sends: the first, and two after a `head_moved` with no conflict. */
@@ -321,9 +323,21 @@ export const MERGE_WAIT_MS = 5_000;
 /** The first wait for a pending merge; each next one doubles. */
 const MERGE_POLL_FIRST_MS = 250;
 
+/**
+ * One file of a change. `bytes`: what is saved when it was sent as bytes;
+ * `content` is then their decode (lossy when they are no text), for the
+ * checks that read text. `mode`: omitted, the file keeps the mode it has.
+ * Both save on a config volume with `config_one_tree` on only
+ * (`submitConfigChange`).
+ */
+export interface ConfigWriteFile extends ConfigChangeFile {
+  bytes?: Uint8Array;
+  mode?: ConfigFileMode;
+}
+
 /** A change to save as one version. */
 export interface ConfigChange {
-  files: ConfigChangeFile[];
+  files: ConfigWriteFile[];
   removes: string[];
   /** The version the writer read. */
   base: ConfigVersionId;
@@ -484,7 +498,7 @@ export type FileState = [text: string | null, sha: string | null, mode: number |
 
 /** One normalized change, with each written file's bytes. */
 export interface PlannedChange {
-  files: Array<{ path: string; content: string; bytes: Uint8Array; sha: string }>;
+  files: Array<{ path: string; content: string; bytes: Uint8Array; sha: string; mode?: ConfigFileMode }>;
   removes: string[];
 }
 
@@ -592,7 +606,7 @@ export function changeBoundsRefusal(change: Pick<ConfigChange, 'files' | 'remove
   if (messageBytes > CONFIG_CHANGE_MAX_MESSAGE_BYTES) {
     return refused(400, 'config_change_too_large', `The message of a change holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes; this one holds ${messageBytes}.`);
   }
-  const total = change.files.reduce((sum, f) => sum + Buffer.byteLength(f.content, 'utf8'), 0);
+  const total = change.files.reduce((sum, f) => sum + (f.bytes?.byteLength ?? Buffer.byteLength(f.content, 'utf8')), 0);
   if (total > CONFIG_CHANGE_MAX_BYTES) {
     return refused(400, 'config_change_too_large', `The files of a change hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes in all; these hold ${total}.`);
   }
@@ -632,13 +646,19 @@ function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
   if (twice.length) return refused(400, 'config_path_invalid', 'A change names each path once.', { paths: [...new Set(twice)] });
   const encoder = new TextEncoder();
   const files = change.files.map((f) => {
-    const bytes = encoder.encode(f.content);
-    return { path: normalize(f.path)!, content: f.content, bytes, sha: createHash('sha256').update(bytes).digest('hex') };
+    const bytes = f.bytes ?? encoder.encode(f.content);
+    return { path: normalize(f.path)!, content: f.content, bytes, sha: createHash('sha256').update(bytes).digest('hex'), ...(f.mode !== undefined ? { mode: f.mode } : {}) };
   });
+  // The checks compare such a file by its text, and two different byte strings can decode to one text.
+  const notText = files.filter((f) => READ_AS_TEXT.test(f.path) && !isUtf8(f.bytes)).map((f) => f.path);
+  if (notText.length) return refused(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files must be UTF-8 text. Nothing was saved.', { paths: notText });
   const large = files.filter((f) => f.bytes.byteLength > CONFIG_FILE_MAX_BYTES).map((f) => f.path);
   if (large.length) return refused(400, 'config_file_too_large', `A config file holds at most ${CONFIG_FILE_MAX_BYTES} bytes.`, { paths: large });
   return { files, removes: change.removes.map((path) => normalize(path)!) };
 }
+
+/** The files the config readers and the access checks read as text. */
+const READ_AS_TEXT = /\.(?:ya?ml|json|toml|md)$/i;
 
 /** What a version view says of one path: a file with its size (null when the store names none) and mode, or null for no file. */
 type PathState = { size: number | null; mode: number | null } | null;
@@ -684,6 +704,8 @@ async function checkAt(
   compiled: CompiledVersion;
 }> {
   const manifestPath = project.manifestPath ?? null;
+  // One Tree Plan P1: every path but memory/ is on the volume, and config may name a tree file.
+  const tree: Pick<ConfigPathRules, 'oneTree'> = on.everyPathChecked ? {} : { oneTree: await configOneTreeFlag(project) };
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
@@ -696,9 +718,9 @@ async function checkAt(
   // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, no agent is
   // declared anywhere else, and no key names workspace content as config (AD49).
   const pathRefusal =
-    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
+    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked, tree) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on, tree)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -966,8 +988,8 @@ async function applyToVolume(
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
   const atBase = await statesAt(base, changedPaths(planned));
-  // The mode each written file keeps: its mode at `base` (Platinum's stat), 0o644 for a new file (Platinum's default, and git's).
-  const modes = new Map(planned.files.map((f) => [f.path, modeToSend(atBase.get(f.path) ?? null)]));
+  // The mode the change names, else the one the file keeps: its mode at `base` (Platinum's stat), 0o644 for a new file (Platinum's default, and git's).
+  const modes = new Map(planned.files.map((f) => [f.path, f.mode ?? modeToSend(atBase.get(f.path) ?? null)]));
 
   const author = opts.author ?? (await authorOf(actor, opts));
   // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
@@ -1057,7 +1079,7 @@ async function applyToVolume(
     const changed = own.filter((path) => !sameState(atBase.get(path) ?? null, atHead.get(path) ?? null));
     let more = false;
     if (opts.guard) {
-      const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal);
+      const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal, { oneTree: await configOneTreeFlag(project) });
       if (moved === 'too_large') return guardTooLarge(change.base);
       changed.push(...moved.files);
       more = moved.more;
@@ -1076,9 +1098,13 @@ async function applyToVolume(
 
 export const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
 
-/** The change removes nothing and writes each file with the bytes it holds at the base (its mode is the base's: `modeToSend`). */
+/** The change removes nothing and writes each file with the bytes it holds at the base, and the mode when it names one (else it is the base's: `modeToSend`). */
 const unchanged = (planned: PlannedChange, atBase: Map<string, FileState | null>) =>
-  planned.removes.length === 0 && planned.files.every((f) => atBase.get(f.path)?.[1] === f.sha);
+  planned.removes.length === 0 &&
+  planned.files.every((f) => {
+    const was = atBase.get(f.path) ?? null;
+    return was?.[1] === f.sha && (f.mode === undefined || f.mode === modeToSend(was));
+  });
 
 /**
  * The paths of `paths` whose file differs between volume versions `from` and
@@ -1115,9 +1141,10 @@ async function guardMoved(
   own: Set<string>,
   max: number,
   signal: AbortSignal | undefined,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): Promise<{ files: string[]; more: boolean } | 'too_large'> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
-  const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
+  const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path, tree) && !('except' in guard && guard.except?.(path)));
   const files: string[] = [];
   try {
     for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
@@ -1272,11 +1299,12 @@ function configPathRefusal(
   after: CompiledVersion,
   manifestPath: string | null,
   everyPath: boolean,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): ConfigChangeRefused | null {
   const [b, a] = [referencesOf(before), referencesOf(after)];
   const references = { files: new Set([...b.files, ...a.files]), folders: [...new Set([...b.folders, ...a.folders])] };
   const checked = (path: string) => everyPath || (atBase.get(path) ?? null) === null;
-  const bad = changedPaths(planned).filter((path) => isContentPath(path) || (checked(path) && !isConfigPath(path, { manifestPath, references })));
+  const bad = changedPaths(planned).filter((path) => isContentPath(path, tree) || (checked(path) && !isConfigPath(path, { manifestPath, references, ...tree })));
   if (!bad.length) return null;
   return refused(400, 'config_path_invalid', 'A config change writes config paths only: the manifest, the config folders, and the files the manifest names.', { paths: bad });
 }
@@ -1321,14 +1349,20 @@ function configPathRefusal(
  * `config_path_invalid` naming the content path each new content pair opens
  * and each new misspelled value as written; null when there is none.
  */
-export async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+export async function contentDeclarationRefusal(
+  before: CompiledVersion,
+  after: CompiledVersion,
+  planned: PlannedChange,
+  on: VersionView,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
+): Promise<ConfigChangeRefused | null> {
   const rawBefore = parsedManifest(before);
   const rawAfter = parsedManifest(after);
   const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
     if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
     return {
-      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
+      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null, tree).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
     };
   };
@@ -1338,7 +1372,7 @@ export async function contentDeclarationRefusal(before: CompiledVersion, after: 
     const old = new Set(was.map(({ pair }) => pair));
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
-  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on);
+  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on, tree);
   // A check that could not read all it must fails closed (A4.9 rounds 2 and 3): the first file it did not check is named.
   if (nested.unchecked) {
     return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Load fewer or smaller files from the tools, pi packages, eval configs and Postman specs, then save again.`, {
@@ -1380,12 +1414,13 @@ async function newNestedDeclarations(
   rawAfter: Record<string, unknown> | null,
   planned: PlannedChange,
   on: VersionView,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
   const none = { content: [], unchecked: null };
   if (!rawAfter || typeof rawAfter !== 'object') return none;
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
     try {
-      return { found: await nestedContentDeclarations(raw, files), unchecked: null };
+      return { found: await nestedContentDeclarations(raw, files, tree), unchecked: null };
     } catch (err) {
       if (err instanceof NestedCheckTooLargeError) return { found: err.found, unchecked: err };
       throw err;

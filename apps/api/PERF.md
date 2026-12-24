@@ -21,9 +21,21 @@ Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, Postgr
 | `gateway/breakdown` | 6/s | 91/101/121, 87/92/112 | 50/58/70, 50/55/68 | 37% |
 | `usage/cost-summary` | 1/s | 209/222/228, 205/210/216 | 118/126/133, 117/130/137 | 37% |
 | `usage/session-costs` | 1/s | 129/149/157, 128/157/185 | 68/87/96, 65/86/101 | 35% |
-| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | 12% |
+| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | not confirmed, see below |
 
 The last two were measured later, on base `8f452f75`, with 241 requests a round.
+
+**Repeated on the same cores**, 2026-12-23, 4 alternating rounds a version. The table above, and the first session search table, come from runs with each version on its own cores, which can move p99 by itself. The other ten rows were not repeated; their gains are 37% and more. Ranges of the rounds in ms:
+
+| Read | Database | p50 | p99 | Verdict |
+|---|---|---|---|---|
+| session search, sidebar, 1/s | same machine | 1259-1269 to 610-623 | 1326-1372 to 651-686 | 48%, confirmed |
+| `usage/session-costs`, 8/s, 15 people | same machine | 137-438 to 64-66 | 321-591 to 88-95 | faster; the base was saturated, no percentage |
+| | 4.2 ms away | 501-517 to 89-91 | 591-615 to 131-138 | faster; the base refused 10 to 13% with 429 |
+| `usage/cost-by-project`, 8/s, 15 people | same machine | 63 to 54-56 | 84-96 to 78-83 | not confirmed: 1.4% |
+| | 4.2 ms away | 78-79 to 69-70 | 104-163 to 93-151 | not confirmed |
+
+The first base round of the search read a cold disk (p99 23 s) and is left out. `cost-by-project` would not have been kept on this result: its median is 12% lower, its p99 gain is not proven, and nothing is slower.
 
 `gateway/usage` and `gateway/sources` share the same change. Their medians fell (84 to 48 ms, 20 to 16 ms); their p99 gains were inside the noise, so they are not claimed.
 
@@ -102,13 +114,42 @@ A person's own session does not use the plan here: no change in either test.
 
 | Reads | Database | p50 | p99 | p99 gain |
 |---|---|---|---|---:|
-| again, 2 MiB pages, 10/s | 4.2 ms away | 147-151 to 70-72 | 165-178 to 87-99 | 40% |
-| | same machine | 86-89 to 11-12 | 107-111 to 26-44 | 59% |
+| again, 5 logs, 2 MiB pages, 10/s | 4.2 ms away | 147-158 to 70-73 | 168-199 to 83-95 | 44% |
+| | same machine | 88-91 to 12-13 | 114-125 to 27-33 | 71% |
+| again, 10 logs, 2 MiB pages, 10/s | same machine | 91-92 to 90-92 | 124-126 to 117-128 | no change |
 | first, 0.7 MB and 2 MiB pages, 10/s | same machine | 56-58 to 54-57 | 108-110 to 104-109 | no change |
+
+The first two rows and the third are of the merged version `8c36d91`. It reserves room for a page in both encodings, so about 7 pages of 2 MiB fit in a process: 10 logs read in turn push each other out. In prod 3 logs made 88% of the reads.
 
 A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
 
+**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads and the three cost reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me`, `/notifications` and the cost reads describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
+
+**Artifact page and list** (`artifacts/service.ts`, `projects/lib/artifact-access.ts`). The page read, one after another: the caller's access, the artifact row, its publisher's grants, its publisher's groups, the people, then its files in storage. The row is now read next to the access and used only after it, grants and groups at once, and people and files at once. A one-file artifact asks storage for its file once, not twice; the drive row is read once. 21 to 19 statements. Prod, 24 h to 2026-12-22: 16,700 pages, p50 213 ms. Base `60fe1760`, storage answers in 50 ms, half folders and half single files, 3 people, 20/s, 4 alternating rounds a version on the same cores, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| page | 4.2 ms away | 239-242 to 189-195 | 309-319 to 247-264 | 15% |
+| | same machine | 114-115 to 112 | 135-141 to 131-136 | not claimed |
+| list | 4.2 ms away | 127-129 to 108-112 | 183-192 to 158-167 | 9% |
+
+The list gains because it asks the same publisher check. Predicted for the page: p50 at least 10% lower; measured 20%.
+
+**Diff of a merged change request** (`projects/git/merge.ts`, `mirror.ts` `mirrorHoldingRange`). The commands that make the diff take 14 ms; every view first fetched from the Git host, or waited behind another reader's fetch. A merged request's diff is between two recorded commits, which never change, so it now skips the fetch when the store holds both and their merge base. When it does not, it fetches as before. An open request still asks for its branch tips each time. Base `851fcca0d4`, Git host stand-in that waits 400 ms, 13 merged and 14 open requests, 20/s, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Request | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| merged | 4.2 ms away | 424-441 to 86-89 | 688-734 to 121-124 | 82% |
+| | same machine | 351-385 to 25-29 | 604-666 to 47-55 | 91% |
+| open (unchanged path) | 4.2 ms away | 425-455 to 426-434 | 693-742 to 697-709 | none, as predicted |
+
+The size of the gain is the wait for the Git host, 400 ms here. The first view of a request still downloads its file content. Predicted: a merged request's p50 falls by the whole fetch.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
+**Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.
+
+**Rejected: session list.** Passing on the project row's flags and reading the models next to the working state saves 2 of 27 statements and three waits. With the database 4.2 ms away the median went from 176-196 to 151-174 ms, but p99 had no verdict in 4 and then in 8 rounds a version: 207-340 to 205-256. Session detail already reads in parallel up to the pool size: nothing safe to gain.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 

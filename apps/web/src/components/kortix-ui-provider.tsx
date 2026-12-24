@@ -174,16 +174,20 @@ function RouteSessionIds({ children }: { children: ReactNode }) {
 export function KortixUiProvider({ children }: { children: ReactNode }) {
   const common = useTranslations('common');
   const palette = useTranslations('commandPalette');
+  const image = useTranslations('imageGen');
   const strings = useMemo<UiStringsInput>(
     () => ({
       confirm: common('confirm'),
       cancel: common('cancel'),
       close: common('close'),
       back: common('back'),
+      clear: common('clear'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
+      imageLoading: image('loading'),
+      imageUnavailable: image('unavailable'),
     }),
-    [common, palette],
+    [common, palette, image],
   );
   // Read on first render, not at module load: the browser reads the runtime config script.
   const config = useMemo<Partial<UiHostConfig>>(

@@ -90,10 +90,13 @@ export const FeatureFlagMapSchema = z.object({
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
+  memory_v2: z.boolean(),
   change_request_automerge: z.boolean(),
   change_request_lifecycle: z.boolean(),
   /** Drive-style access: read, write or manage on single files and folders of config and Files. Operator-only, needs `config_volume`. */
   path_access: z.boolean(),
+  /** One tree: every repository file but memory/ lives on the config volume at its repository path, shared like config; no /Project. Operator-only, needs `config_volume` and `path_access`. */
+  config_one_tree: z.boolean(),
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   agent_vault: z.boolean(),
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
@@ -210,6 +213,9 @@ export const SharingIntentSchema = z.discriminatedUnion('mode', [
   }),
 ]);
 export type SharingIntent = z.infer<typeof SharingIntentSchema>;
+
+/** The additive read-only policy of a trigger's runs (`session_readers` in kortix.yaml). */
+export const TriggerReadersSchema = z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) });
 
 /** A project as serialized by `serializeProject`. */
 export const ProjectSchema = z.object({
@@ -1419,6 +1425,11 @@ export const ProjectSessionSchema = z.object({
   /** Backend-set per-session secrets allowlist (identifiers); null = no narrowing. */
   secrets_allowlist: SessionSecretsAllowlistSchema.nullable(),
   sharing: SharingIntentSchema,
+  /**
+   * A trigger's run: who else may read it, on top of `sharing` (`session_readers` of its trigger when
+   * the run started). `humans: members` is every workspace member. Null when the run has no such policy.
+   */
+  trigger_readers: TriggerReadersSchema.nullable().optional(),
   is_owner: z.boolean(),
   /** May change WHO CAN OPEN this session — the owner's call, not a manager's. */
   can_manage_sharing: z.boolean(),
@@ -2338,7 +2349,7 @@ export const TriggerFilterValueSchema = z.union([z.string(), TriggerFilterCondit
 export type TriggerFilterValue = z.infer<typeof TriggerFilterValueSchema>;
 
 export const TriggerSchema = z.object({
-  session_readers: z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) }).optional(),
+  session_readers: TriggerReadersSchema.optional(),
   slug: z.string(),
   path: z.string(),
   name: z.string(),
@@ -3001,6 +3012,12 @@ export const ChangeRequestSchema = z.object({
       retryable: z.boolean().optional(),
     })
     .optional(),
+  /** Whether an open held config change still merges, on the single read of
+   *  the request: `can_merge` false with the files another write changed since
+   *  it was held in `conflicts` (a file the caller may not read is left out).
+   *  Absent in a list, on every other request, and when the config volume
+   *  does not answer. */
+  held_merge: z.object({ can_merge: z.boolean(), conflicts: z.array(z.string()) }).optional(),
   /** The commit that undid this request's merge on `base_ref`
    *  (`POST .../change-requests/:crId/revert`). The request keeps
    *  `status: 'merged'`. Absent when it was not reverted. A revert of one
