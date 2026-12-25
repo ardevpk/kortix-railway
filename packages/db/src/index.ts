@@ -1,5 +1,5 @@
 // Main exports
-export { createDb, connectRetry, instrumentSql, type Database, type DbHooks } from './client';
+export { createDb, connectRetry, instrumentSql, type Database, type DbHooks, type DbOperationKind } from './client';
 export { requiresTls, supabaseTls, verifiedSupabaseUrl } from './tls';
 export { SUPABASE_ROOT_CAS } from './supabase-ca';
 export * as schema from './schema';
@@ -210,6 +210,8 @@ export {
   configGitExports,
   repoSyncConflicts,
   repoSyncFiles,
+  oneTreeSwitches,
+  type OneTreeSwitchFiles,
   repoSyncLinks,
   type RepoSyncDeletes,
   // The files of a held config change, one row per path (P4.4)

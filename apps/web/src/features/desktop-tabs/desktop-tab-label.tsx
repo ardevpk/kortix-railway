@@ -9,7 +9,7 @@ import { cn } from '@kortix/ui';
 import { ProjectFilesProvider } from '@kortix/ui/files/project/context';
 import { useSessionChangeRequests } from '@kortix/ui/files/project/hooks/use-change-requests';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@kortix/ui/hover-card';
-import { AgentMarkGlyph, agentMarkVars } from '@kortix/ui/internal/components/agent-mark';
+import { AgentInlineMark } from '@kortix/ui/internal/components/agent-mark';
 import { CustomizeGlyph } from '@kortix/ui/internal/layout/project-settings-nav';
 import { getSessionDisplayTitle } from '@kortix/ui/session/actions/project-session-list-helpers';
 import { sessionDisplayStatus, sessionSource, type SessionDisplayStatus } from '@kortix/ui/session/actions/session-label';
@@ -17,9 +17,9 @@ import { SessionStatusMark } from '@kortix/ui/session/list/session-status-mark';
 import { SpaceIconBare } from '@kortix/ui/workspace/session-spaces/space-icon';
 import { SessionBriefContent } from '@kortix/ui/workspace/sidebar/session-brief-hover-card';
 import { AppWindowIcon, BrainIcon, BrowserIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
-import { formatDistanceToNowStrict } from 'date-fns';
 import { createContext, useContext, type ReactNode } from 'react';
-import { useTranslations } from '@/i18n/use-translations';
+import { relativeTime } from '@/features/artifacts/artifact-meta';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { isPrototypeKey, ownEntry, type TabRoute } from './tab-route';
 import { AgentIcon } from '@kortix/ui/icons';
 /* ─── Session signals: the sidebar's own data ─────────────────────────────── */
@@ -95,11 +95,8 @@ function TabLabelBody({
         pinned={pinned}
         title={route.name}
         icon={
-          <span
-            style={agentMarkVars(route.name)}
-            className="flex size-4 items-center justify-center"
-          >
-            <AgentMarkGlyph slug={route.name} size={14} />
+          <span className="flex size-4 items-center justify-center">
+            <AgentInlineMark slug={route.name} known />
           </span>
         }
       />
@@ -427,6 +424,7 @@ const noop = () => {};
 /** An artifact tab's card: what it is, where it lives in Files, who can see it, when it changed. */
 function ArtifactTabCard({ artifact }: { artifact: Artifact }) {
   const t = useTranslations('artifacts');
+  const locale = useLocale();
   const TypeIcon = artifact.type === 'html' ? BrowserIcon : FileTextIcon;
   return (
     <div className="space-y-1.5 px-3.5 py-2.5">
@@ -447,9 +445,7 @@ function ArtifactTabCard({ artifact }: { artifact: Artifact }) {
       <div className="text-muted-foreground flex items-center gap-2 text-xs">
         <ClockCounterClockwiseIcon aria-hidden className="size-4 shrink-0" />
         <span suppressHydrationWarning>
-          {t('updated', {
-            time: formatDistanceToNowStrict(new Date(artifact.updated_at), { addSuffix: true }),
-          })}
+          {t('updated', { time: relativeTime(artifact.updated_at, locale) })}
         </span>
       </div>
     </div>

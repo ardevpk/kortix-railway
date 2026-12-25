@@ -209,6 +209,7 @@ export function ComposerCard({
   escCount = 0,
   isBusy = false,
   isSending = false,
+  onCancelSend,
   onStop,
   stopDisabled = false,
   canStop = true,
@@ -310,6 +311,14 @@ export function ComposerCard({
       window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
+  // Cancel leaves the screen with the lock it ends, and the focus went with it:
+  // the draft it gives back takes the focus.
+  const cancelledRef = useRef(false);
+  useEffect(() => {
+    if (editorDisabled || !cancelledRef.current) return;
+    cancelledRef.current = false;
+    editorRef.current?.focus();
+  }, [editorDisabled, editorRef]);
   // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
   // screen during a take, so Tab keeps its usual job: moving focus to the
   // bar's controls. Capture on the card stops it before the editor sees it.
@@ -350,10 +359,11 @@ export function ComposerCard({
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  const goalsOn = useFeatureFlag(mentionProjectId ?? null, 'goals').enabled === true;
   // The `+` menu's categories: the same list a bare `@` shows.
   const mentionCategories = useMemo(
-    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
-    [spaceMentions, driveMentions, mentionProjectId],
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId, goals: goalsOn }),
+    [spaceMentions, driveMentions, mentionProjectId, goalsOn],
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
@@ -689,6 +699,13 @@ export function ComposerCard({
             toolbarSlot={inlineUnderbar ? toolbarSlot : undefined}
             rewind={rewind}
             isSending={isSending}
+            onCancelSend={
+              onCancelSend &&
+              (() => {
+                cancelledRef.current = true;
+                onCancelSend();
+              })
+            }
             isBusy={isBusy}
             onStop={onStop}
             stopDisabled={stopDisabled}

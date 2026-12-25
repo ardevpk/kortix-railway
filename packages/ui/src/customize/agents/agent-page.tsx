@@ -137,6 +137,7 @@ import {
   SaveBar,
 } from './agent-page-chrome';
 import { AgentModelView } from './agent-model-view';
+import { AgentRoutingSection } from './agent-routing-section';
 import { AgentApprovalRules } from './agent-approval-rules';
 import { AgentShareControl } from './agent-share-control';
 import {
@@ -642,7 +643,7 @@ function AgentActions({
 
   return (
     <>
-      <AgentShareControl projectId={projectId} agentName={agent.name} open={share.open} onOpenChange={share.setOpen} />
+      <AgentShareControl projectId={projectId} agentName={agent.name} agentLabel={agentDisplayName(agent.name, agent.title)} open={share.open} onOpenChange={share.setOpen} />
       {/* A call starts its own session on this agent, so it is offered where Start session is. */}
       {startBlocked || compact ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
       {compact ? null : startBlocked ? (
@@ -1003,7 +1004,12 @@ function EditableAgentPage({
               <AgentModelView
                 oc={editor.oc}
                 setOc={editor.setOc}
-                footer={<ProjectModelsLink projectId={projectId} />}
+                footer={
+                  <>
+                    <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={editor.oc.model} />
+                    <ProjectModelsLink projectId={projectId} />
+                  </>
+                }
                 program={
                   programAgentsOn && typeof editor.draft.run === 'string'
                     ? {
@@ -1206,6 +1212,7 @@ function ReadOnlyAgentPage({
                 <div className="space-y-3">
                   <AgentModel projectId={projectId} agentName={agent.name} />
                   <p className="text-muted-foreground text-xs text-pretty">{tI18nComplete.raw('text9dee2a1acfd9')}</p>
+                  <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={block.behavior?.model} />
                 </div>
               ) : (
                 <div className="space-y-8">

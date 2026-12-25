@@ -1,6 +1,7 @@
 /**
  * Both sides of GitHub sync at one moment: the default branch's newest commit,
- * the config volume at one version and the `/Project` folder, as one list of
+ * the config volume at one version and the `/Project` folder (with one tree,
+ * `/Memory`: only `memory/` is a folder path then), as one list of
  * paths, each with its three copies (plan.ts).
  *
  * Which side a repository path belongs to is the rule of the two imports: the
@@ -14,11 +15,12 @@ import { db } from '../../shared/db';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import { type ExportTarget, isExportablePath } from '../config-git-export/writer';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { ConfigImportRefusedError, gitConfigImportReader } from '../config-source';
-import { isConfigPath, isContentPath } from '../config-source/config-paths';
+import { isConfigPath, isContentPath, isRuntimeConfigPath } from '../config-source/config-paths';
 import { type ConfigVolume, readConfigFileBytes } from '../config-volume';
 import { CONFIG_IMPORT_AUTHOR } from '../config-volume/import';
-import { commitPaths, projectFolderPath } from '../config-volume/project-folder-import';
+import { commitPaths } from '../config-volume/project-folder-import';
 import { RepoFileNotFoundError } from '../git/files';
 import { servedConfigWriteRule } from '../lib/config-volume-head';
 import type { withProjectGitAuth } from '../lib/git';
@@ -26,7 +28,7 @@ import { configChangedBetween, configFilesAt } from './config-side';
 import { RepoSyncError } from './errors';
 import { type FolderFile, type FolderListing, readFolderFile, stampExecutable } from './folder-side';
 import { type Blobs, isAncestor } from './git';
-import { blobOid, type Copy, ignoredBy, repositoryPath, sameCopy, type SyncSide } from './plan';
+import { blobOid, type Copy, folderPathOf, ignoredBy, repositoryPath, sameCopy, type SyncSide } from './plan';
 import type { FileRecord, SyncLink } from './store';
 
 export type AuthedProject = Awaited<ReturnType<typeof withProjectGitAuth>>;
@@ -36,12 +38,16 @@ export const SEND_FILE_MAX_BYTES = 50 * 1024 * 1024;
 /** The bytes of changed Kortix files one pass keeps in memory: what is past it goes with the next pass. */
 const CHANGED_MAX_BYTES = 256 * 1024 * 1024;
 const READ_CONCURRENCY = 8;
+/** Files read between two lease renewals. */
+const READ_CHUNK = 400;
 
 /** One path both sides may hold. */
 export interface SyncItem {
   path: string;
   side: SyncSide;
-  /** Where the file is in `/Project`; null for a config path. */
+  /** One tree: a path of the config volume that is not runtime config. */
+  tree: boolean;
+  /** Where the file is in `/Project` (one tree: `/Memory`); null for a config path. */
   drivePath: string | null;
   base: Copy | null;
   git: Copy | null;
@@ -192,7 +198,9 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const tree = new Map((await commitPaths(repoPath, commit)).map((entry) => [entry.path, entry]));
   const config = await configFilesAt(cv, head);
   const rule = await servedConfigWriteRule(project);
-  const named = (path: string) => isConfigPath(path, rule?.rules ?? { manifestPath: project.manifestPath });
+  const oneTree = resolveFeatureFlag(project.metadata, 'config_one_tree');
+  const rules = { ...(rule?.rules ?? { manifestPath: project.manifestPath }), ...(oneTree ? { oneTree } : {}) };
+  const named = (path: string) => isConfigPath(path, rules);
 
   // The config files of the commit are read only when git changed something they depend on.
   const recordedConfig = (path: string) => config.has(path) || records.get(path)?.side === 'config' || named(path);
@@ -206,8 +214,9 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const tip = readTip ? await tipAt(project, commit) : null;
 
   const sideOf = (path: string): SyncSide => {
-    if (isContentPath(path)) return 'folder';
-    if (config.has(path)) return 'config';
+    if (isContentPath(path, rules)) return 'folder';
+    // One tree: every other path is on the config volume, a file it cannot hold included (that one is held, never sent to the folder).
+    if (oneTree || config.has(path)) return 'config';
     if (tip?.files) return tip.files.has(path) ? 'config' : 'folder';
     return records.get(path)?.side ?? (named(path) ? 'config' : 'folder');
   };
@@ -225,12 +234,12 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const placed = new Set<string>();
   const item = (path: string, side: SyncSide, git: Copy | null, link = false): SyncItem => {
     const record = records.get(path);
-    const drivePath = side === 'folder' ? projectFolderPath(path).drivePath : null;
+    const drivePath = side === 'folder' ? folderPathOf(path, { oneTree }) : null;
     const file = drivePath ? (folder.files.get(drivePath) ?? null) : null;
     if (file) placed.add(file.drivePath);
     const before = record?.side === side ? record.copy : null;
     const guess = side === 'config' ? (hintConfig?.has(path) ? hintTree.get(path) : null) : file ? folderTree.get(path) : null;
-    const made: SyncItem = { path, side, drivePath, base: before ?? guess ?? null, git, kortix: null, bytes: null, file, key: '', unread: false, link };
+    const made: SyncItem = { path, side, tree: oneTree && side === 'config' && !isRuntimeConfigPath(path, rules), drivePath, base: before ?? guess ?? null, git, kortix: null, bytes: null, file, key: '', unread: false, link };
     items.set(path, made);
     return made;
   };
@@ -240,17 +249,17 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
     const side = sideOf(path);
     const hold = (reason: HoldReason) => {
       held.push({ path, side, reason, key: `${entry.mode}:${entry.oid}` });
-      if (side === 'folder') placed.add(projectFolderPath(path).drivePath);
+      if (side === 'folder') placed.add(folderPathOf(path, { oneTree }));
     };
     if (entry.mode === '160000') hold('submodule');
     else if (entry.mode === '120000') {
       const target = side === 'config' ? (tip?.files?.get(path) ?? records.get(path)?.copy ?? null) : null;
       if (target) item(path, side, { oid: target.oid, mode: target.mode }, true);
       else hold('symlink');
-    } else if (side === 'folder' && repositoryPath(projectFolderPath(path).drivePath) !== path) hold('collision');
+    } else if (side === 'folder' && repositoryPath(folderPathOf(path, { oneTree }), { oneTree }) !== path) hold('collision');
     else item(path, side, { oid: entry.oid, mode: entry.mode as Copy['mode'] });
     const record = records.get(path);
-    const onDrive = side === 'config' && !isContentPath(path) ? folder.files.get(projectFolderPath(path).drivePath) : undefined;
+    const onDrive = !oneTree && side === 'config' && !isContentPath(path, rules) ? folder.files.get(folderPathOf(path, { oneTree })) : undefined;
     // The path became config: its `/Project` copy goes when nobody edited it.
     if (onDrive && record?.side === 'folder' && record.copy && record.stamp === onDrive.stamp) {
       leftovers.push(onDrive);
@@ -258,21 +267,27 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
     }
   }
   // Kortix's own paths.
-  for (const path of config.keys()) if (!tree.has(path)) item(path, 'config', null);
+  const treeOnly: string[] = [];
+  for (const path of config.keys()) {
+    if (tree.has(path) || (oneTree && isContentPath(path, rules))) continue;
+    if (oneTree && !records.get(path)?.copy && !isRuntimeConfigPath(path, rules)) treeOnly.push(path);
+    else item(path, 'config', null);
+  }
   const own: Array<{ path: string; file: FolderFile }> = [];
   for (const file of folder.files.values()) {
     if (placed.has(file.drivePath)) continue;
-    const path = repositoryPath(file.drivePath);
+    const path = repositoryPath(file.drivePath, { oneTree });
     if (path === null) held.push({ path: file.drivePath, side: 'folder', reason: 'no_repo_path', key: file.stamp });
-    else if (tree.has(path) ? sideOf(path) === 'config' : config.has(path) || named(path)) held.push({ path: file.drivePath, side: 'folder', reason: 'config_path', key: file.stamp });
+    else if (oneTree ? false : tree.has(path) ? sideOf(path) === 'config' : config.has(path) || named(path)) held.push({ path: file.drivePath, side: 'folder', reason: 'config_path', key: file.stamp });
     else if (!isExportablePath(path)) held.push({ path: file.drivePath, side: 'folder', reason: 'path_rejected', key: file.stamp });
     else own.push({ path, file });
   }
   // What the repository ignores stays in Kortix, unless the sync already keeps it in step.
   const untracked = own.filter(({ path }) => !records.get(path)?.copy);
-  const ignored = untracked.length ? ignoredBy(await ignoreFiles(input, tree)) : () => false;
+  const ignored = untracked.length || treeOnly.length ? ignoredBy(await ignoreFiles(input, tree, oneTree ? config : null)) : () => false;
   const skipped = new Set(untracked.filter(({ path }) => ignored(path)).map(({ path }) => path));
   for (const { path } of own) if (!skipped.has(path)) item(path, 'folder', null);
+  for (const path of treeOnly) if (!ignored(path)) item(path, 'config', null);
   // Paths only the record knows: gone on both sides, or deleted on one.
   for (const record of records.values()) if (record.copy && !items.has(record.path) && !record.path.startsWith('/') && !tree.has(record.path)) item(record.path, record.side, null);
 
@@ -290,7 +305,7 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
 }
 
 /** The text of every `.gitignore`: Kortix's copy where it has one, else git's. */
-async function ignoreFiles({ drive, folder, records, blobs }: SnapshotInput, tree: ReadonlyMap<string, { oid: string; mode: string }>): Promise<Map<string, string>> {
+async function ignoreFiles({ drive, folder, records, blobs, cv, head }: SnapshotInput, tree: ReadonlyMap<string, { oid: string; mode: string }>, volume: ReadonlyMap<string, unknown> | null): Promise<Map<string, string>> {
   const isIgnore = (path: string) => path === '.gitignore' || path.endsWith('/.gitignore');
   const decoder = new TextDecoder();
   const out = new Map<string, string>();
@@ -298,10 +313,11 @@ async function ignoreFiles({ drive, folder, records, blobs }: SnapshotInput, tre
   for (const [path, entry] of tree) if (isIgnore(path) && entry.mode.startsWith('100')) read.set(path, () => blobs.read(entry.oid));
   for (const file of folder.files.values()) {
     if (!isIgnore(file.drivePath)) continue;
-    const path = repositoryPath(file.drivePath);
+    const path = repositoryPath(file.drivePath, { oneTree: volume !== null });
     const record = path ? records.get(path) : undefined;
     if (path && !(record?.copy && record.stamp === file.stamp && tree.has(path))) read.set(path, () => readFolderFile(drive!, file));
   }
+  for (const path of volume?.keys() ?? []) if (isIgnore(path)) read.set(path, () => readConfigFileBytes(cv, path, { at: head }));
   await mapWithConcurrency([...read], READ_CONCURRENCY, async ([path, load]) => {
     const bytes = await load();
     if (bytes) out.set(path, decoder.decode(bytes));
@@ -310,7 +326,7 @@ async function ignoreFiles({ drive, folder, records, blobs }: SnapshotInput, tre
 }
 
 /** Kortix's copy of every config item: from the record while the volume did not change the file since, else read. */
-async function readConfigCopies({ cv, head, link, records }: SnapshotInput, config: ReadonlyMap<string, boolean | null>, items: ReadonlyMap<string, SyncItem>): Promise<void> {
+async function readConfigCopies({ cv, head, link, records, alive }: SnapshotInput, config: ReadonlyMap<string, boolean | null>, items: ReadonlyMap<string, SyncItem>): Promise<void> {
   const changed = await configChangedBetween(cv, link.seenVersionId, head);
   const unread: SyncItem[] = [];
   for (const it of items.values()) {
@@ -321,7 +337,12 @@ async function readConfigCopies({ cv, head, link, records }: SnapshotInput, conf
       it.kortix = { oid: record.copy.oid, mode: executable === null ? record.copy.mode : modeOf(executable) };
     } else unread.push(it);
   }
-  await mapWithConcurrency(unread, READ_CONCURRENCY, async (it) => {
+  let kept = 0;
+  const read = async (it: SyncItem) => {
+    if (kept > CHANGED_MAX_BYTES) {
+      it.unread = true;
+      return;
+    }
     let bytes: Uint8Array<ArrayBuffer>;
     try {
       bytes = new Uint8Array(await readConfigFileBytes(cv, it.path, { at: head }));
@@ -331,12 +352,17 @@ async function readConfigCopies({ cv, head, link, records }: SnapshotInput, conf
     }
     const executable = config.get(it.path) ?? null;
     it.kortix = { oid: blobOid(bytes), mode: executable === null ? (it.git?.mode ?? it.base?.mode ?? '100644') : modeOf(executable) };
-    if (!sameCopy(it.kortix, it.git) && !sameCopy(it.kortix, it.base)) it.bytes = bytes;
-  });
+    if (!sameCopy(it.kortix, it.git) && !sameCopy(it.kortix, it.base)) {
+      it.bytes = bytes;
+      kept += bytes.byteLength;
+    }
+  };
+  // A whole tree is read once after the switch to one tree: the lease is kept meanwhile.
+  for (let i = 0; i < unread.length; i += READ_CHUNK) {
+    if (i) await alive();
+    await mapWithConcurrency(unread.slice(i, i + READ_CHUNK), READ_CONCURRENCY, read);
+  }
 }
-
-/** Files read between two lease renewals. */
-const READ_CHUNK = 400;
 
 /** Kortix's copy of every `/Project` item: from the record while the file's stamp stands, else read. */
 async function readFolderCopies({ drive, records, alive, agreed }: SnapshotInput, items: Map<string, SyncItem>, held: HeldPath[]): Promise<void> {

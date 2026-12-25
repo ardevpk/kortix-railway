@@ -3,7 +3,7 @@
 import { useOptionalSidebar } from '../../primitives/sidebar-context';
 import { ALL_DATES, orderReviews, withinReviewDates, type ReviewOrder } from './review-order';
 import { createPortal } from 'react-dom';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 /**
  * Review Center — the unified human-in-the-loop inbox. One place to see what
  * finished, what changed, what needs approval, and what's waiting on a decision,
@@ -108,10 +108,10 @@ import {
   bulkSkipMessage,
   bulkSupports,
   formatExpiresIn,
-  formatItemAge,
   isQuickDecidableApproval,
   resolveBulkOutcome,
 } from './review-actions';
+import { compactAge } from '../sessions/board-grouping';
 import { reviewItemLink } from '../../lib/routes';
 import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
@@ -165,7 +165,8 @@ import {
  * first client render agree, then fill it in.
  */
 function TimeAgo({ iso, mounted }: { iso: string; mounted: boolean }) {
-  return <span className="tabular-nums">{mounted ? formatItemAge(iso) : ''}</span>;
+  const locale = useLocale();
+  return <span className="tabular-nums">{mounted ? compactAge(iso, Date.now(), locale) : ''}</span>;
 }
 
 /** "Expires in 3h" on a pending approval. Under one hour a countdown glyph in
@@ -173,7 +174,8 @@ function TimeAgo({ iso, mounted }: { iso: string; mounted: boolean }) {
  *  glyph, never text). Client-only, like `TimeAgo`. Nothing once no time is left. */
 function ExpiresIn({ iso, mounted }: { iso: string; mounted: boolean }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
-  const left = mounted ? formatExpiresIn(iso) : null;
+  const locale = useLocale();
+  const left = mounted ? formatExpiresIn(iso, locale) : null;
   if (!left) return null;
   return (
     <>
@@ -1035,7 +1037,7 @@ export function ReviewCenter({
     [visible, easyApplyOn, verdictAllowed],
   );
   const allPages = !filtersActive && listLowRiskReady;
-  // The sidebar list (flag review_outcome) reads up to 20 pages for a filter.
+  // The sidebar list reads up to 20 pages for a filter.
   // Past that, or in the page list, Merge all takes the loaded matches it shows.
   const filterReading = !!panel && filtersActive && !!loadMore && (loadMore.pages ?? 0) < 20;
   const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;
@@ -2693,11 +2695,9 @@ export function ReviewCenter({
                   {sessionOpts.length > 0 && (
                     <>
                       <DropdownMenuSeparator />
-                      {/* `pl-8` lines this label up with the rows above. */}
                       <DropdownMenuCheckboxItem
                         checked={grouped}
                         onCheckedChange={setGrouped}
-                        className="pl-8"
                       >
                         {tI18nComplete.raw('text137f98df3b9b')}
                       </DropdownMenuCheckboxItem>

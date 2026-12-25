@@ -157,7 +157,7 @@ async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" r
   return host;
 }
 
-/** The `kortix_v2_ux` panel of the Apps, the Artifacts or the Agents page: its row links. */
+/** The `sidebar_rail` panel of the Apps, the Artifacts or the Agents page: its row links. */
 async function mountRailPanel(page: 'apps' | 'artifacts' | 'bots' = 'apps') {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -382,13 +382,15 @@ test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents pan
   ];
   window.history.replaceState(null, '', '/workspaces/p1/agent/scout');
   const sidebar = await mountNav(<ProjectBotsNavItem projectId="p1" />);
-  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
+  // The open Agent's settings rows (`?settings=`) show once its config read settles: not part of this check.
+  const agentLinks = panelLinks(sidebar).filter((href) => !href?.includes('?settings='));
+  expect(agentLinks).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
   expect(sidebar.querySelector('a[href="/workspaces/p1/agent/scout"]')?.getAttribute('aria-current')).toBe('page');
   const plain = root;
   root = undefined;
   if (plain) await act(async () => plain.unmount());
   document.body.replaceChildren();
-  // The `kortix_v2_ux` Agents panel: the Agents, and no Sessions tab or section under the open one.
+  // The `sidebar_rail` Agents panel: the Agents, and no Sessions tab or section under the open one.
   const panel = await mountRailPanel('bots');
   expect(panelLinks(panel)).toEqual(['/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
   expect(panel.querySelector('[role="tab"]')).toBeNull();

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
-import { connectorConnections, connectors, projectSessions, projects } from '@kortix/db';
+import { accountSecretResources, connectorConnections, connectors, projectSecrets, projectSessions, projects } from '@kortix/db';
 import { mockConfigModule } from '../projects/reaping/test-support/mock-config';
 
 const realConfig = await import('../config');
@@ -34,24 +34,48 @@ let sessionRows: Array<Record<string, unknown>> = [];
 let projectRows: Array<Record<string, unknown>> = [];
 let connectorRows: Array<Record<string, unknown>> = [];
 let connectionRows: Array<Record<string, unknown>> = [];
+let secretRows: Array<Record<string, unknown>> = [];
+let namedSecretRows: Array<Record<string, unknown>> = [];
+let workspaceAccount: string | null = null;
+const providerKeyWrites: Array<Record<string, unknown>> = [];
 mock.module('../shared/db', () => ({
   withDbTransaction: async <T>(action: () => Promise<T>) => action(),
   db: {
-    select: () => ({
+    select: (fields?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
         // Awaited directly: the env budget read (secret-env-budget.ts); no other secret is stored.
         where: () => Object.assign(Promise.resolve([]), {
           limit: () => {
-            const rows =
-            table === projectSessions
-              ? sessionRows
-              : table === projects
-                ? projectRows
-                : table === connectors
-                  ? connectorRows
-                  : table === connectorConnections
-                    ? connectionRows
-                    : [];
+            let rows =
+              table === projectSessions
+                ? sessionRows
+                : table === projects
+                  ? projectRows
+                  : table === connectors
+                    ? connectorRows
+                    : table === connectorConnections
+                      ? connectionRows
+                      : table === projectSecrets
+                        ? secretRows
+                        : table === accountSecretResources
+                          ? namedSecretRows
+                          : [];
+            const rowUpdatedMs = (row: Record<string, unknown>) =>
+              row.updatedAt instanceof Date
+                ? row.updatedAt.getTime()
+                : new Date(String(row.updatedAt)).getTime();
+            // The single-use lookup selects only an id and filters updatedAt > mintedAt.
+            if (fields && Object.keys(fields).length === 1 && 'id' in fields
+              && (table === projectSecrets || table === accountSecretResources)) {
+              rows = rows.filter((row) => rowUpdatedMs(row) > Date.now());
+            }
+            // The deduped lookup asks Postgres for updatedAt > mintedAt as `spent`.
+            if (fields && 'spent' in fields && table === projectSecrets) {
+              rows = rows.map((row) => ({
+                ...row,
+                spent: rowUpdatedMs(row) > Date.now(),
+              }));
+            }
             return Object.assign(Promise.resolve(rows), { for: async () => rows });
           },
         }),
@@ -77,6 +101,20 @@ mock.module('../projects/lib/sandbox-env-sync', () => ({
   },
 }));
 
+const realWorkspacesRows = await import('../workspaces/rows');
+mock.module('../workspaces/rows', () => ({
+  ...realWorkspacesRows,
+  accountKeyOfWorkspace: async () => workspaceAccount,
+}));
+const realLlmCredentialMove = await import('../secrets/llm-credential-move');
+mock.module('../secrets/llm-credential-move', () => ({
+  ...realLlmCredentialMove,
+  writeWorkspaceProviderKey: async (input: Record<string, unknown>) => {
+    providerKeyWrites.push(input);
+    return 'named-resource';
+  },
+}));
+
 const enqueued: Array<Record<string, unknown>> = [];
 const realLifecycle = await import('../projects/session-lifecycle');
 mock.module('../projects/session-lifecycle', () => ({
@@ -93,19 +131,17 @@ function setComposio(on: boolean): void {
   if (on) process.env.COMPOSIO_API_KEY = 'not-a-real-composio-key';
   else delete process.env.COMPOSIO_API_KEY;
 }
-let finalizeResult: { connected: boolean; accountId?: string; connectedAs?: string | null } = {
+let finalizeResult: { connected: boolean; accountId?: string; signInId?: string; connectedAs?: string | null } = {
   connected: false,
 };
 let connectResult: Record<string, unknown> = { provider: 'composio', connectUrl: null, connected: false };
 const finalizeCalls: Array<Record<string, unknown>> = [];
 
-let credentialAlreadySet = false;
 let credentialLandedSince = false;
 const landedLookups: Array<{ connectorId: string; memberId: string | null; since: Date }> = [];
 const realCredentials = await import('../connectors/credentials');
 mock.module('../connectors/credentials', () => ({
   ...realCredentials,
-  credentialExists: async () => credentialAlreadySet,
   connectorAccountLandedSince: async (connectorId: string, memberId: string | null, since: Date) => {
     landedLookups.push({ connectorId, memberId, since });
     return credentialLandedSince;
@@ -163,7 +199,7 @@ const T0 = new Date('2026-08-07T12:00:00.000Z');
 function mintToken(opts?: {
   expiresInMinutes?: number;
   sid?: string | null;
-  scope?: 'runtime' | 'connector';
+  scope?: 'runtime' | 'connector' | 'provider';
 }) {
   return mintSetupLink(
     PROJECT_ID,
@@ -218,8 +254,11 @@ beforeEach(() => {
     { connectorId: CONNECTOR_ID, providerType: 'composio', authorizationStrategy: 'project' },
   ];
   connectionRows = [];
+  secretRows = [];
+  namedSecretRows = [];
+  workspaceAccount = null;
+  providerKeyWrites.length = 0;
   setComposio(false);
-  credentialAlreadySet = false;
   credentialLandedSince = false;
   landedLookups.length = 0;
   finalizeResult = { connected: false };
@@ -541,6 +580,81 @@ describe('POST /secret/:token', () => {
   });
 });
 
+describe('POST /secret/:token shared-secret checks', () => {
+  function submit(token: string, values: Record<string, string> = { DRATA_API_KEY: 'v-1' }) {
+    return setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values }),
+    });
+  }
+
+  test('refuses to replace a website login (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'browser', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is a website login. Ask the agent for a login link instead.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('refuses to replace an App-only credential (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'connector', strategy: 'runtime', strategyLocked: true, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is an App-only credential and cannot be replaced through this link.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key written after minting is spent, including one millisecond after', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: new Date(T0.getTime() + 1) }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key updated at the exact mint time is not spent', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(1);
+  });
+
+  test('an existing provider key is saved as a named provider key, not a shared secret', async () => {
+    workspaceAccount = 'acct-1';
+    secretRows = [{ consumer: 'llm_gateway', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(0);
+    expect(providerKeyWrites).toEqual([{
+      accountId: 'acct-1',
+      projectId: PROJECT_ID,
+      userId: 'user-1',
+      name: 'DRATA_API_KEY',
+      value: 'v-1',
+    }]);
+  });
+
+  test('a provider link saves as a named provider key and its named-resource write is single use', async () => {
+    workspaceAccount = 'acct-1';
+    const token = mintToken({ scope: 'provider' });
+    const first = await submit(token);
+    expect(first.status).toBe(200);
+    expect(providerKeyWrites).toHaveLength(1);
+    namedSecretRows = [{ secretId: 'named-1', updatedAt: new Date(T0.getTime() + 1) }];
+    const second = await submit(token);
+    expect(second.status).toBe(409);
+    expect(second ? await second.json() : null).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(providerKeyWrites).toHaveLength(1);
+  });
+});
+
 describe('POST /connectors/:token/finalize', () => {
   test('a secret token is the wrong link type → 400', async () => {
     setComposio(true);
@@ -608,19 +722,6 @@ describe('POST /connectors/:token/finalize', () => {
     expect(finalizeCalls.at(-1)).toMatchObject({ projectId: PROJECT_ID, slug: 'smartlead' });
   });
 
-  test('already connected → {connected:true}, no finalize, no notification', async () => {
-    setComposio(true);
-    credentialAlreadySet = true;
-    sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
-    const res = await finalize(mintConnectorToken());
-    expect(res.status).toBe(200);
-    // No provider round trip on this path, so the identity is unknown.
-    expect(await res.json()).toEqual({ connected: true, connected_as: null });
-    expect(finalizeCalls).toHaveLength(0);
-    await flushNotification();
-    expect(enqueued).toHaveLength(0);
-  });
-
   test('not connected yet → 200 {connected:false} so the client keeps polling', async () => {
     setComposio(true);
     finalizeResult = { connected: false };
@@ -635,7 +736,7 @@ describe('POST /connectors/:token/finalize', () => {
 
   test('connected → persists and notifies the running requesting session', async () => {
     setComposio(true);
-    finalizeResult = { connected: true, accountId: 'apn_1' };
+    finalizeResult = { connected: true, accountId: 'apn_1', signInId: 'sign-in-1' };
     sessionRows = [{ status: 'running', accountId: 'acct-1', metadata: {} }];
     const res = await finalize(mintConnectorToken());
     expect(res.status).toBe(200);
@@ -643,7 +744,8 @@ describe('POST /connectors/:token/finalize', () => {
     // The provider-neutral contract: the route names the project and the
     // connector, and the dep resolves the provider behind it. `app` /
     // `connectorId` were arguments of the old provider-specific call.
-    expect(finalizeCalls[0]).toMatchObject({ projectId: PROJECT_ID, slug: 'smartlead' });
+    // `since`: the mint time, so only a sign-in begun after it can answer.
+    expect(finalizeCalls[0]).toMatchObject({ projectId: PROJECT_ID, slug: 'smartlead', selector: { since: T0 } });
     await flushNotification();
     expect(enqueued).toHaveLength(1);
     expect(enqueued[0]).toMatchObject({
@@ -652,6 +754,7 @@ describe('POST /connectors/:token/finalize', () => {
       sessionId: SESSION_ID,
       accountId: 'acct-1',
       actorUserId: 'user-1',
+      idempotencyKey: `connector-connected:${SESSION_ID}:smartlead:sign-in-1`,
     });
     expect(String(enqueued[0].text)).toContain('smartlead');
   });
@@ -724,9 +827,7 @@ describe('POST /connectors/:token/finalize — one named account', () => {
 
   test('finalizes exactly that account and tells the session its name', async () => {
     connectionRows = [account()];
-    // The connector-level shortcut would answer for a DIFFERENT account.
-    credentialAlreadySet = true;
-    finalizeResult = { connected: true, connectedAs: 'dad@example.test' };
+    finalizeResult = { connected: true, signInId: 'sign-in-2', connectedAs: 'dad@example.test' };
 
     const res = await finalizeAccount(mintConnectorToken(), 'conn-2');
     expect(res.status).toBe(200);
@@ -740,13 +841,13 @@ describe('POST /connectors/:token/finalize — one named account', () => {
       projectId: PROJECT_ID,
       slug: 'smartlead',
       uid: 'user-1',
-      selector: { connectionId: 'conn-2' },
+      selector: { connectionId: 'conn-2', since: T0 },
       owner: 'me',
     });
     await flushNotification();
     expect(enqueued).toHaveLength(1);
     expect(String(enqueued[0].text)).toContain('--account "Dad\'s Gmail"');
-    expect(enqueued[0].idempotencyKey).toBe(`connector-connected:${SESSION_ID}:smartlead:conn-2`);
+    expect(enqueued[0].idempotencyKey).toBe(`connector-connected:${SESSION_ID}:smartlead:sign-in-2`);
   });
 
   test('a shared account finalizes in the project scope', async () => {

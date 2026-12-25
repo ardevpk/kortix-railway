@@ -56,7 +56,9 @@ import {
 import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
+import { useGitSectionDescription } from '../../customize/sections/view/git-section-copy';
 import { CapabilitiesSkeleton, SettingsRowsSkeleton } from '../../customize/shared/capability-skeleton';
+import { ProjectFilesSkeleton } from '../layout/project-files-skeleton';
 
 import { EmbeddedAccountHubProvider } from '../../internal/account-hub/account-hub-location';
 import { AccountHubSheetProvider } from '../../internal/account-hub/hub-sheet';
@@ -235,11 +237,12 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
     const { GitView } = m;
     return function GitSection({ projectId }) {
       const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+      const description = useGitSectionDescription(projectId);
       return (
         <div className="mx-auto w-full max-w-2xl space-y-8">
           <SettingsPageHeader
             title={tI18nComplete.raw('text95ddc9c4dfd3')}
-            description={tI18nComplete.raw('texte0d7209f4c07')}
+            description={description}
           />
           <GitView projectId={projectId} />
         </div>
@@ -657,7 +660,9 @@ export function ProjectAdminDashboard({
               <Suspense
                 key={active}
                 fallback={
-                  pageMode && activePage ? (
+                  active === 'repo' ? (
+                    <ProjectFilesSkeleton settings />
+                  ) : pageMode && activePage ? (
                     <SettingsPageLoading title={activePage.label} columnClass={columnClass} />
                   ) : (
                     <CapabilitiesSkeleton />

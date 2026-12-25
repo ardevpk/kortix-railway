@@ -44,7 +44,7 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
-import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
+import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
@@ -69,7 +69,9 @@ import { harnessSystemPrompt } from './kortix-harness/prompt'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
+import { unsavedChanges } from './extensions/unsaved-changes'
 import { enabledFeatureFlags } from '@/lib/config/feature-flags'
+import type { WorkspaceTree } from '@/services/workspace-tree'
 import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelectedModel, programStep, type ProgramRun } from './program'
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
 import type { WorkflowControlBody } from '@kortix/api-contract/multi-agent'
@@ -226,6 +228,26 @@ export const TEMPORARY_COMPUTER = [
   '- Only /workspace is kept. Everything else on this computer, such as your home folder, installed packages and /tmp, can be gone the next time the session opens.',
   '- Every program you start stops when the session goes idle. A dev server, a watcher or a background job does not keep running. When you share a preview link, say that it works only while the session is active.',
   '- Keep every file that must last in /workspace.',
+].join('\n')
+
+/** The project flag that serves a workspace's config from its config volume (apps/api feature-flags/registry.ts). */
+export const CONFIG_VOLUME_FLAG = 'config_volume'
+
+/**
+ * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
+ * KORTIX_FEATURE_FLAGS: Kortix serves kortix.yaml and the files it names from the workspace's config volume,
+ * and the repository holds a copy. The git proxy refuses a push of them (`served_from_config_volume`); GitHub
+ * sync, when on, imports a change merged on GitHub only after its checks. A workspace's own skills and prompts were written for Git and
+ * still say "commit, push, open a pull request" for config; this section wins over them, so no workspace
+ * edits its repository when the flag turns on.
+ */
+export const CONFIG_ON_VOLUME = [
+  '## This workspace keeps its config in Kortix, not in Git',
+  '- `kortix.yaml` and the files it names (agents, skills, prompts, tools, commands, triggers) are served from the workspace config in Kortix. Its Git repository holds a copy.',
+  '- Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`. This rule wins over any skill, agent prompt or README that says to change them with a commit, a push or a pull request.',
+  '- Kortix refuses a git push that changes these files. Never open or merge a pull request to change them: with GitHub sync on, a change merged on GitHub reaches the workspace only after its checks and can be refused; with GitHub sync off, it never reaches the workspace.',
+  '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
+  '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')
 
 /** Added to {@link TEMPORARY_COMPUTER} when this box's boot restored the conversation onto a new computer. */
@@ -436,7 +458,7 @@ export interface TurnEnd {
   messageId: string
   status: 'idle' | 'error'
   error?: { name: string; message?: string; statusCode?: number; code?: TurnErrorCode }
-  /** The text of the turn's last assistant message: a chat channel posts it when the agent sent no reply itself. */
+  /** The text of the turn's last assistant message, for API consumers that use it. Not a Slack send. */
   finalText?: string
   /** The turn's time to first output, from its clock (turn-clock.ts). */
   timing?: TurnTiming
@@ -478,6 +500,8 @@ export interface PiRuntimeOptions {
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
   releases?: Pick<PiConfigReleases, 'projectRoot' | 'notice'>
+  /** The workspace's files in `/workspace` (services/workspace-tree); null with `config_one_tree` off. */
+  tree?: Pick<WorkspaceTree, 'note' | 'refresh' | 'unsaved'> | null
 }
 
 /** A child session a system extension spawned (a subagent). Lives beside the root, never in its transcript. */
@@ -626,6 +650,7 @@ export class PiRuntime {
   private readonly now: () => number
   private readonly hooks: PiRuntimeHooks
   private readonly releases: Pick<PiConfigReleases, 'projectRoot' | 'notice'> | null
+  private readonly tree: NonNullable<PiRuntimeOptions['tree']> | null
   private readonly clock = new MessageIdClock()
   private state: HarnessState = 'down'
   private startError: string | null = null
@@ -646,7 +671,7 @@ export class PiRuntime {
   private readonly runner: RunnerRef = {}
   /** The running turn's `system` addition, applied through `before_agent_start`. */
   private turnSystem: string | null = null
-  /** A router's roster (front.ts): the project agents it may route to. Null until a read succeeds. */
+  /** The roster (front.ts) of a router or of My Kortix (`dispatches`): the project agents it may hand work to. Null until a read succeeds. */
   private frontAgents: FrontAgent[] | null = null
   /** The thread's files, from the newest prompt that carried them: a notice turn keeps the last. */
   private threadFiles: FrontThreadFiles | null = null
@@ -688,6 +713,8 @@ export class PiRuntime {
   private readonly loadingSteers = new Map<string, { retracted?: boolean }>()
   /** Steered ids the running turn read. */
   private readonly steerReads = new Set<string>()
+  /** The texts of this turn's `synthetic` prompts, the one that opened it and the steered ones: apps/api wrote them, not the person. */
+  private readonly platformTexts = new Set<string>()
   /** The user message the next assistant message answers: the turn's, then the newest steered one read. */
   private turnParent: string | null = null
   /**
@@ -767,6 +794,7 @@ export class PiRuntime {
     this.now = () => Date.now()
     this.hooks = opts.hooks ?? {}
     this.releases = opts.releases ?? null
+    this.tree = opts.tree ?? null
     this.rootId = mintRootId(opts.sessionId)
     this.createdAt = this.now()
     this.updatedAt = this.createdAt
@@ -1028,7 +1056,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.unsavedChangesExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => this.skillVisible(this.policy, name),
         // Every provider a turn may switch to: the gateway, Claude subscription models, and a program agent's stand-in.
@@ -1208,6 +1236,8 @@ export class PiRuntime {
     this.clock.observe(messageId)
     // The turn's tools read /opt/kortix/workspace: it shows /Project as it is now.
     refreshWorkspaceView()
+    // What others saved reaches the session's files.
+    this.tree?.refresh()
     const agentName = this.resolveTurnAgent(input.agent)
     // The prompt's model, else the model the picked agent pins, else the current one.
     const modelId = input.model
@@ -1316,6 +1346,7 @@ export class PiRuntime {
         content: [{ type: 'text', text: modelPromptText(input.text || '(attachment)', input) }, ...images],
         timestamp: this.now(),
       }
+      if (input.synthetic) this.platformTexts.add(input.text)
       this.steered.push({ messageId, input, message })
       this.agent.steer(message)
       // The steer is read only after the running tool batch, and a call that
@@ -1666,6 +1697,8 @@ export class PiRuntime {
     this.turnPromptMapped = false
     this.turnPromptRelived = false
     this.steerReads.clear()
+    this.platformTexts.clear()
+    if (turn.input.synthetic) this.platformTexts.add(turn.input.text)
     turn.clock?.started()
     this.hooks.onTurnBegin?.({ rootId: this.rootId, messageId: turn.messageId })
     // A runner's turn starts failed until its workflow ends done (a spent runner's: with its run's outcome). On a
@@ -1706,6 +1739,8 @@ export class PiRuntime {
       // A worker's notice carries none: the space's list stays the one of the person's last message.
       if (turn.input.spaceAgents) this.spaceAgents = turn.input.spaceAgents
       if (this.subagentContext.front) await this.refreshFrontAgents()
+      // An agent made a moment ago, in this chat or in the app, may be the one this turn's work is for.
+      else if (this.dispatches()) await this.refreshFrontAgents(0)
       // pi's prompt path: `input` and `before_agent_start` handlers, extension commands, `/skill:` and templates.
       const images = await this.images(turn.input)
       // A transient model error continues the turn at the settle boundary (`turnExtension`).
@@ -2172,11 +2207,15 @@ export class PiRuntime {
             event.systemPrompt,
             todayLine(this.now()),
             // A router reads its roster each turn: agents change without a reboot.
-            this.subagentContext.front ? this.frontRosterSection() : null,
+            this.subagentContext.front ? this.frontRosterSection() : this.dispatches() ? dispatchAgentsSection(this.frontAgents) : null,
             this.turnSystem,
             this.ultracodeLine(),
           ].filter(Boolean).join('\n\n'),
         }))
+        pi.on('context', (event) => {
+          const messages = this.frontAgents?.length && this.dispatches() ? withDispatchNote(event.messages, this.platformTexts) : null
+          return messages ? { messages } : undefined
+        })
         // A transient model error retries inside pi's loop, so every step after the retry runs
         // pi's own post-run checks: a context threshold, an overflow or a cut answer then still
         // compacts (Kortix's retry no longer steps outside the loop).
@@ -2325,6 +2364,13 @@ export class PiRuntime {
     ]
   }
 
+  /** Unsaved changes (`extensions/unsaved-changes.ts`): the agent hears of them once when its turn ends. */
+  private unsavedChangesExtensions(): InlineExtension[] {
+    const tree = this.tree
+    if (!tree) return []
+    return [unsavedChanges({ unsaved: () => tree.unsaved(), onNudge: (count) => logger.info('[pi] unsaved-changes nudge', { rootId: this.rootId, count }) })]
+  }
+
   /**
    * The last guard before a run settles. Where the person reads the session, the reply guard
    * (`extensions/reply-guard.ts`): a run with no text for them goes back to the model once. In a
@@ -2449,6 +2495,7 @@ export class PiRuntime {
         if (space) return { agents: space.agents.map((agent) => agent.name), files: this.threadFiles, spaceDefault: space.defaultAgent }
         return { agents: this.frontAgents?.map((agent) => agent.name) ?? null, files: this.threadFiles }
       },
+      dispatches: () => this.dispatches(),
       currentAgentName: () => this.agentName,
       toolNames: () => this.ownToolNames(),
       spawnSession: (input) => this.resolveSpawn(input),
@@ -3113,12 +3160,15 @@ export class PiRuntime {
     const workspaceSetup = this.readInstruction(WORKSPACE_SETUP_NOTE_PATH)
     if (workspaceSetup) parts.push(workspaceSetup)
     // The workspace's files in one tree laid out like the repository, while it is mounted (services/workspace-view).
-    const workspaceView = this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
-    if (workspaceView) parts.push(workspaceView)
+    // With `config_one_tree` they are in the session's own folder instead, to edit there (services/workspace-tree).
+    const workspaceFiles = this.tree?.note() ?? this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
+    if (workspaceFiles) parts.push(workspaceFiles)
     // The session agent's network; a child shares this sandbox, so it is told the same.
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
+    // The session tree's note says how every file is saved, config included.
+    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,
@@ -3166,25 +3216,33 @@ export class PiRuntime {
   }
 
   /**
-   * Read a router's roster when it is older than FRONT_AGENTS_TTL_MS. The
-   * read is bounded (FRONT_AGENTS_TIMEOUT_MS); a failed read keeps the last
-   * roster and tries again next turn.
+   * My Kortix talking with its person (depth 0): it hands work to the workspace agent made for it, so
+   * its turns carry the roster. A session it started, and a router, do not route this way.
    */
+  private dispatches(): boolean {
+    return this.env.KORTIX_META_AGENT === '1' && this.kortixHarness() && this.cloudTarget()?.depth === 0
+  }
+
   /** The router's roster section: the space's agents inside a space, else the project's. */
   private frontRosterSection(): string {
     const space = frontSpaceRoster(this.frontAgents, this.spaceAgents)
     return space ? frontSpaceRosterSection(space) : frontAgentsSection(this.frontAgents)
   }
 
-  private refreshFrontAgents(): Promise<void> {
-    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < FRONT_AGENTS_TTL_MS) return Promise.resolve()
+  /**
+   * Read the roster when it is older than `maxAgeMs`. The
+   * read is bounded (FRONT_AGENTS_TIMEOUT_MS); a failed read keeps the last
+   * roster and tries again next turn.
+   */
+  private refreshFrontAgents(maxAgeMs = FRONT_AGENTS_TTL_MS): Promise<void> {
+    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < maxAgeMs) return Promise.resolve()
     const cloud = this.cloudTarget()
     if (!cloud) return Promise.resolve()
     // One read at a time: the boot warm-up and the first turn share it.
     this.frontAgentsRead ??= fetchFrontAgents({ apiUrl: cloud.apiUrl, projectId: cloud.projectId, token: cloud.token })
       .then((agents) => {
         if (agents === null) {
-          logger.warn('[pi] router roster read failed; keeping the last roster')
+          logger.warn('[pi] roster read failed; keeping the last roster')
           return
         }
         this.frontAgents = agents

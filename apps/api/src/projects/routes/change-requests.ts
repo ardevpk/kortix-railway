@@ -50,7 +50,7 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
 import { readsConfigVolumeHead } from '../lib/config-volume-files';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
@@ -100,6 +100,19 @@ const OutcomeBodySchema = z
  * a 400. A branch the caller may not open gets exactly this answer.
  */
 const BRANCH_NOT_FOUND_ANSWER = { error: 'fatal: Needed a single revision' } as const;
+
+/**
+ * The merge preview of a held config change for this caller: a conflicting
+ * path the diff route hides from them is left out (their agent and skill
+ * scope, and in view mode their level), and `can_merge` stays false.
+ */
+async function heldPreview(
+  c: Parameters<typeof sessionReadsConfigOnly>[0],
+  loaded: Parameters<typeof heldChangeScope>[0] & { row: Parameters<typeof heldMergePreview>[0] },
+  cr: typeof changeRequests.$inferSelect,
+) {
+  return heldMergePreview(loaded.row, cr, heldChangeScope(loaded), () => viewHistoryHides(loaded.actor, loaded.row, false, sessionReadsConfigOnly(c)));
+}
 
 /**
  * Refresh the CR's cached head/base SHAs against the live git tips. Used by
@@ -734,19 +747,27 @@ export function registerChangeRequestsRoutes(): void {
       let cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
 
+      // Only an open request has live tips, so only it needs the git credential.
       // A held config change has no branch: no tips to refresh (held-changes.ts).
-      if (!isHeldChangeRequest(cr)) {
+      if (cr.status === 'open' && !isHeldChangeRequest(cr)) {
         await refreshCrTips({
           cr,
           project: await withProjectGitAuth(loaded.row),
         });
         cr = (await getCrById(crId, projectId))!;
       }
-      const view = await projectReadView(c, loaded);
-      const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
+      // Only a closed request can be superseded. The filter tests every open suggestion, so no other request builds it.
+      const replaced = cr.status === 'closed'
+        ? await supersededByFor(projectId, [cr], await changeRequestReadFilter(c, loaded))
+        : null;
 
       // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
-      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
+      const body = serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c)));
+      if (cr.status !== 'open' || !isHeldChangeRequest(cr)) return c.json({ change_request: body });
+      // An open held change says here already whether it still merges. Without an answer from the volume the request
+      // reads as before, and only its merge answers 503.
+      const preview = await heldPreview(c, loaded, cr).catch(() => null);
+      return c.json({ change_request: preview && preview.checked !== false ? { ...body, held_merge: { can_merge: preview.can_merge, conflicts: preview.conflicts } } : body });
     },
   );
 
@@ -911,6 +932,8 @@ export function registerChangeRequestsRoutes(): void {
             // words (an agent or another person may have written it), so it stays out.
             text: `Please revise change request #${cr.number} based on this feedback:\n\n${feedback}`,
             userId: loaded.userId,
+            // A session token's note is its agent's, not the person's.
+            authorSessionId: callerKortixSessionId(c),
             // Delivery checks again that the person (a session token's person
             // too) may run the agent it runs: a newer prompt can change it.
             checkSenderAgent: true,
@@ -1038,8 +1061,8 @@ export function registerChangeRequestsRoutes(): void {
       // In view mode an agent session previews its own held config change (A4.6, `ownHeldChangeRequest`).
       const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
-      // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
-      if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));
+      // A held config change: its files against the config's head (held-changes.ts), with the diff route's scope.
+      if (isHeldChangeRequest(cr)) return c.json(await heldPreview(c, loaded, cr));
       // In view mode, a conflicting file the caller may not read at its level is left out (M1, `viewHistoryHides`).
       const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 

@@ -43,6 +43,7 @@ import {
   configTreeShown,
   GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
+  configTreeCallerOf,
   configTreeWriter,
   isVolumeVersion,
   listConfigTreeFolder,
@@ -70,10 +71,12 @@ import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFo
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
+  reservedMemoryName,
+  reservedMemoryNameMessage,
   reservedNameMessage,
   reservedNamesIn,
 } from './reserved-names';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, type ProjectFolderRight, driveStateOf, projectDriveState, projectFolderOwnsPath, workspaceFolderOf } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -110,6 +113,7 @@ import {
   type ListedAccess,
   listedAccess,
   grantCounts,
+  projectFolderGone,
   grantReaches,
   grantsCovering,
   pathWithinFolder,
@@ -142,8 +146,7 @@ import {
   removeFolderGrant,
   removeFolderListRowsUnder,
   type SessionFacts,
-  planSessionDrives,
-  projectPrivateChannelFolders,
+  planSessionDrivesWithGrants,
   sessionFilesScopeFor,
   setFolderGrant,
   setFolderListRow,
@@ -374,7 +377,7 @@ interface Caller {
 }
 
 // replica-local: one entry per in-flight request, dropped with the request.
-const sessionScopes = new WeakMap<Request, { sessionId: string; session: SessionFacts }>();
+const sessionScopes = new WeakMap<Request, { scope: 'person' | 'session'; sessionId: string; session: SessionFacts }>();
 
 /**
  * The name each person's own folder lists under: their display name, else
@@ -403,7 +406,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const project = await projectFor(c, projectId, 'read');
   if (!project) fail(404, 'Files not found');
   const scoped = sessionScopes.get(c.req.raw);
-  if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
+  if (scoped?.scope === 'session') return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   if (await agentGrantWithoutSession(actor ?? null, bound)) fail(404, 'Files not found');
@@ -427,6 +430,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       projectRights,
       // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
+      { state: driveStateOf(project.row.metadata), ...(scoped && scoped.sessionId === bound ? { session: scoped.session } : {}) },
     )),
   };
 }
@@ -442,17 +446,16 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
 async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
-  const [plan, grants, privateChannelFolders, listRows] = await Promise.all([
-    planSessionDrives({
+  const [{ plan, grants, privateChannelFolders }, listRows] = await Promise.all([
+    planSessionDrivesWithGrants({
       accountId: drive.accountId,
       projectId,
       sessionId,
       bootingUserId: null,
       agentName: session.agentName,
       slots: Number.MAX_SAFE_INTEGER,
+      known: { drive, session, metadata: project.row.metadata },
     }),
-    listFolderGrants(drive),
-    projectPrivateChannelFolders(projectId),
     // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
     resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
   ]);
@@ -470,7 +473,7 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     userId,
     grants: [...grants, ...reach],
     personalFolder: null,
-    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess },
+    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess, oneTree: plan.oneTree },
     session: { principalId, agentName: session.agentName },
     listRows,
   };
@@ -618,7 +621,7 @@ function privateFolders(caller: Pick<Caller, 'subject'>): PrivateChannelFolders 
  * unshare still read every stored grant in `caller.grants`.
  */
 function countingGrants(caller: Pick<Caller, 'grants' | 'subject'>): FolderGrant[] {
-  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade, caller.subject.pathAccess));
+  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade, caller.subject.pathAccess) && !projectFolderGone(g.path, caller.subject));
 }
 
 /** Folders that hold the tree together: never moved, deleted or renamed. */
@@ -631,8 +634,8 @@ function structural(path: string, caller: Caller): boolean {
     personalFolderOf(path) === path ||
     privateChannelFolderOf(path, privateFolders(caller)) === path ||
     path === caller.personalFolder ||
-    // The project folder the import made, and its memory and apps folders; what is in them follows its access.
-    (!!caller.subject.projectFolderMade && PROJECT_FOLDER_STRUCTURE.includes(path))
+    // The project folder the import made, and its memory and apps folders; what is in them follows its access. With one tree, `/Memory`.
+    ((!!caller.subject.projectFolderMade || !!caller.subject.oneTree) && workspaceFolderOf(caller.subject).structure.includes(path))
   );
 }
 
@@ -777,16 +780,7 @@ async function shareAgentIdentity(caller: Caller, name: string): Promise<string 
  */
 async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
   const { row, actor } = caller.project;
-  // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
-  // The tree serves only the config volume head, at the caller's level: in view mode the gate does not refuse a
-  // session (M1 is git only; `ConfigVolumeRequest`).
-  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
-  return loadConfigTree(row, {
-    actor,
-    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
-    may,
-    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
-  });
+  return loadConfigTree(row, configTreeCallerOf(c, row, actor, caller.userId));
 }
 
 /**
@@ -923,6 +917,9 @@ async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigT
  * nothing for any other path.
  */
 async function refuseReservedName(caller: Caller, path: string): Promise<void> {
+  // With one tree, a name that looks like workspace memory's `/Memory` is taken too.
+  const memoryName = caller.subject.oneTree ? reservedMemoryName(path) : null;
+  if (memoryName) fail(409, reservedMemoryNameMessage([memoryName]), FILES_RESERVED_NAME_CODE, { folders: [memoryName] });
   const name = reservedDriveName(path);
   if (!name || !(await configTreeShown(caller.project.row))) return;
   fail(409, reservedNameMessage([name]), FILES_RESERVED_NAME_CODE, { folders: [name] });
@@ -951,7 +948,7 @@ drivesApp.use('*', async (c, next) => {
   if (c.get('authType') === 'pat' && sessionId) {
     const found = await sessionFilesScopeFor(sessionId, c.get('userId') ?? null);
     if (!found) fail(403, 'Only a session a person started can use Files');
-    if (found.scope === 'session') sessionScopes.set(c.req.raw, { sessionId, session: found.session });
+    sessionScopes.set(c.req.raw, { ...found, sessionId });
   }
   await next();
 });
@@ -1734,7 +1731,7 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    const intoProject = await projectFolderOwnsPath(caller.drive.projectId!, to);
+    const intoProject = caller.subject.oneTree ? pathWithinFolder(to, workspaceFolderOf(caller.subject).dir) : await projectFolderOwnsPath(caller.drive.projectId!, to);
     // AD98: no share comes between the sharing read below and the rows the move takes along.
     const moved = await withStorage(() =>
       underPathLease(caller, [from, to], async () => {
@@ -2531,6 +2528,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
     pathAccess: caller.subject.pathAccess,
+    oneTree: caller.subject.oneTree,
     agentFolder,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
@@ -2763,7 +2761,8 @@ async function refuseRestoreOfReservedNames(caller: Caller, versionId: string): 
  * nobody writes it, so nobody restores until the flag is on again.
  */
 function refuseRestoreAcrossProjectFolder(caller: Caller): void {
-  if (!caller.subject.projectFolderMade) return;
+  // With one tree `/Project` is a backup nobody reaches; who may restore Files restores it with the rest.
+  if (!caller.subject.projectFolderMade || caller.subject.oneTree) return;
   if (folderAccessAtLeast(folderAccess(PROJECT_FOLDER_DIR, caller.grants, caller.subject), 'write')) return;
   fail(
     403,

@@ -5,6 +5,7 @@ import { artifactKindOf } from '../../../primitives/kind-glyphs';
 import { translateUiCatalogText } from '../../../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import type { UiTranslator } from '../../../i18n';
+import { timeAgo } from '../../../internal/lib/relative-time';
 
 import type { MentionKind } from '../types';
 import type { MentionCategoryId } from './mention-categories';
@@ -31,23 +32,14 @@ export interface MenuRow {
   detail?: string;
   /** An artifact row's kind (doc, sheet, slides, …): the row shows that kind's glyph. */
   artifactKind?: ArtifactKind;
+  /** An artifact row's id: the message names it, so the agent can open, post or pin the artifact. */
+  artifactId?: string;
 }
 
 export interface MentionSection {
   kind: MenuRowKind;
   heading: string;
   items: MenuRow[];
-}
-
-export function formatRelativeTime(timestamp: number, now: number): string {
-  const minutes = Math.floor((now - timestamp) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return `${Math.floor(days / 7)}w ago`;
 }
 
 /** A Drive search hit (`searchProject`), as the `@` menu reads it. */
@@ -70,6 +62,8 @@ export interface BuildMentionSectionsInput {
   currentSessionId: string | undefined;
   /** Injected so the test is deterministic. */
   now?: number;
+  /** The language of a session row's age. */
+  locale?: string;
   tI18nComplete?: UiTranslator;
   /** Skills (`Command.source === 'skill'`): picked as a command chip. */
   skills?: readonly SkillSource[];
@@ -77,6 +71,8 @@ export interface BuildMentionSectionsInput {
   artifacts?: readonly ArtifactSource[];
   /** The project's Apps: picked as a plain-text chip naming the App and its URL. */
   apps?: readonly AppSource[];
+  /** The workspace's goals: picked as a chip that sends `goal "Title"`. */
+  goals?: readonly GoalSource[];
   /** The workspace's people: picked as a person chip that sends `@<token>`. */
   people?: readonly PersonSource[];
   /** Open change requests: picked as a `#12 Title` chip. */
@@ -98,6 +94,7 @@ export interface SkillSource {
 }
 
 export interface ArtifactSource {
+  artifact_id?: string;
   title: string;
   path: string;
   description?: string | null;
@@ -119,6 +116,11 @@ export interface PersonSource {
   token: string;
   email?: string | null;
   avatarUrl?: string | null;
+}
+
+export interface GoalSource {
+  goalId: string;
+  title: string;
 }
 
 export interface AppSource {
@@ -168,10 +170,12 @@ export function buildMentionSections({
   query,
   currentSessionId,
   now = 0,
+  locale = 'en',
   tI18nComplete,
   skills = [],
   artifacts = [],
   apps = [],
+  goals = [],
   people = [],
   changeRequests = [],
   categories,
@@ -233,7 +237,7 @@ export function buildMentionSections({
     if (sessionRows.length >= cap(SESSION_LIMIT)) break;
     if (s.parentID || s.time.archived || s.id === currentSessionId) continue;
     if (!sessionMatchesQuery(s, q)) continue;
-    const ago = formatRelativeTime(s.time.updated, now);
+    const ago = timeAgo(s.time.updated, locale, now);
     const count = s.summary?.files;
     sessionRows.push({
       index: index++,
@@ -287,6 +291,7 @@ export function buildMentionSections({
       kind: 'artifact',
       label: artifact.title || artifact.path,
       value: artifact.path,
+      artifactId: artifact.artifact_id,
       detail: artifact.description || artifact.path,
       artifactKind: artifactKindOf({ kind: artifact.kind, type: artifact.type ?? '', entry: artifact.entry }),
     });
@@ -308,6 +313,14 @@ export function buildMentionSections({
     });
   }
   if (appRows.length) sections.push({ kind: 'app', heading: label('apps'), items: appRows });
+
+  const goalRows: MenuRow[] = [];
+  for (const goal of listExtras && wants('goals') ? goals : []) {
+    if (goalRows.length >= extraCap) break;
+    if (!goal.title || !matches(goal.title)) continue;
+    goalRows.push({ index: index++, kind: 'goal', label: goal.title, value: goal.goalId, detail: goal.title });
+  }
+  if (goalRows.length) sections.push({ kind: 'goal', heading: label('goals'), items: goalRows });
 
   const reviewRows: MenuRow[] = [];
   for (const cr of listExtras && wants('review') ? changeRequests : []) {

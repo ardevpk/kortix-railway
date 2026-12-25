@@ -36,8 +36,10 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
+import { workspaceTreeNote, type WorkspaceTree } from '@/services/workspace-tree'
 import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
+import { DISPATCH_TURN_NOTE } from '@/harness/pi/front'
 import { permissionArgsHash } from '@/harness/pi/interactions'
 import { PARKED_QUESTION_RESULT } from '@/harness/pi/tools'
 import { createPiSessionLogPort, piSessionLog, piLive } from '@/harness/pi/session-log'
@@ -271,6 +273,7 @@ async function boot(input: {
   hooks?: PiRuntimeHooks
   /** Config release store and notice paths; a rig reads no release unless its env names an API. */
   releases?: { root: string; noticePath: string }
+  tree?: WorkspaceTree
 }): Promise<Rig> {
   const workspace = input.workspace ?? mkdtempSync(join(tmpdir(), 'pi-harness-'))
   input.prepare?.(workspace)
@@ -278,7 +281,7 @@ async function boot(input: {
   gateway.catalog(input.catalog === undefined ? TEST_CATALOG : input.catalog)
   const env = rigEnv(workspace, input.env)
   const cfg = requirePiConfig(loadConfig(env))
-  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases })
+  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases, tree: input.tree })
   const bootState: PiBootState = { timeline: [], initialRuntimeSessionRequired: false }
   if (input.start !== false) await service.lifecycle.start()
   const app = buildDaemonApp(cfg, service, Date.now(), bootState)
@@ -2167,6 +2170,62 @@ describe('pi extensions', () => {
     expect(plain).not.toContain('This is a new computer')
   })
 
+  test('a box whose project has config_volume on tells every agent, a subagent included, to change config with kortix config push and never through Git; a box without the flag says nothing of it', async () => {
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }],
+      env: { KORTIX_FEATURE_FLAGS: 'goals,config_volume' },
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('## This workspace keeps its config in Kortix, not in Git')
+      expect(prompt).toContain('Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`')
+      expect(prompt).toContain('This rule wins over any skill, agent prompt or README')
+      expect(prompt).toContain('Never open or merge a pull request to change them')
+    }
+
+    for (const flags of [undefined, 'goals,change_request_automerge']) {
+      const off = await boot({ script: [{ text: 'b' }], env: flags ? { KORTIX_FEATURE_FLAGS: flags } : {} })
+      const offBefore = gateway.sent.length
+      await promptAndSettle(off, 'one')
+      const [plain] = gateway.sent.slice(offBefore).map(systemSent)
+      expect(plain).not.toContain('keeps its config in Kortix')
+    }
+  })
+
+  test('a box with the session tree: every agent is told to edit in place and save with one command, a turn asks for the news, and unsaved changes are told once', async () => {
+    let refreshed = 0
+    let edits: Array<{ path: string; key: string }> = []
+    const tree = { note: () => workspaceTreeNote('on', '/workspace'), refresh: () => void (refreshed += 1), unsaved: async () => edits } as unknown as WorkspaceTree
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }, { text: 'edited' }, { text: '' }, { text: 'later' }],
+      env: { KORTIX_FEATURE_FLAGS: 'config_volume,path_access,config_one_tree' },
+      tree,
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('`kortix config push -m "<what and why>"`')
+      expect(prompt).toContain('Nothing is saved by itself')
+      expect(prompt).not.toContain('kortix config pull <dir>')
+      expect(prompt).not.toContain('still changes through Git')
+    }
+    expect(refreshed).toBe(2)
+
+    edits = [{ path: 'apps/site/index.ts', key: '1' }]
+    const before = gateway.sent.length
+    await promptAndSettle(r, 'edit it')
+    await promptAndSettle(r, 'and now?')
+    const asked = gateway.sent.slice(before).map((request) => JSON.stringify(request))
+    expect(asked).toHaveLength(3)
+    expect(asked[0]).not.toContain('[unsaved]')
+    expect(asked[1]).toContain('[unsaved] 1 file you changed')
+  })
+
   test('an extension that throws is reported and skipped; lifecycle events reach the others', async () => {
     let log = ''
     const r = await boot({
@@ -2674,6 +2733,92 @@ describe('pi subagents extension', () => {
       expect(creates[2]!.runtime_context).not.toHaveProperty('kortix.agent.instructions')
       // The coordinator's own prompt never reaches a child, as a note or otherwise.
       expect(creates.some((c) => JSON.stringify(c).includes('You are My Kortix.'))).toBe(false)
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  // KRTX-5919: My Kortix answered work with advice. Its prompt never named the workspace's agents, and the `agent` tool told it "When in doubt, do not spawn".
+  test('My Kortix sees the workspace\'s agents each turn and its agent tool says to hand their work over first; a hand-off carries the request; its own subagents see neither', async () => {
+    const creates: unknown[] = []
+    const agents: Array<Record<string, unknown>> = [
+      { name: 'mykortix', platform: true, description: 'The one agent you talk to.' },
+      { name: 'writer', description: 'Writes client emails in our voice.' },
+      { name: 'retired', description: 'Writes press releases.', enabled: false },
+    ]
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/detail') return Response.json({ config: { agents } })
+        if (req.method === 'POST' && path === '/v1/workspaces/proj-pi-test/sessions') {
+          creates.push(await req.json())
+          return Response.json({ session_id: `cloud-child-${creates.length}` }, { status: 201 })
+        }
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/sessions') return Response.json([])
+        return new Response('not found', { status: 404 })
+      },
+    })
+    const env = {
+      KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { mykortix: { mode: 'primary', prompt: 'You are My Kortix.' } } }),
+      KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1`,
+      KORTIX_AGENT_NAME: 'mykortix',
+      KORTIX_META_AGENT: '1',
+    }
+    try {
+      const top = await boot({ script: [TASK({ description: 'Welcome email', prompt: 'Draft a welcome email for new bread subscribers.', subagent_type: 'writer' }), { text: 'The writer has it.' }], env })
+      let from = gateway.sent.length
+      await promptAndSettle(top, 'Draft a welcome email for new bread subscribers.')
+      const first = systemSent(gateway.sent[from] ?? [])
+      const agentTool = gateway.toolDescriptions[from]?.agent
+      expect(first).toContain('## Agents you can hand work to\n')
+      expect(first).toContain('- writer: Writes client emails in our voice.')
+      // An agent that is switched off is not offered, and My Kortix never hands work to itself.
+      expect(first).not.toContain('- retired')
+      expect(first).not.toContain('- mykortix')
+      expect(agentTool).toContain('hand it over before you start it yourself')
+      expect(agentTool).not.toContain('When in doubt, do not spawn')
+      // KRTX-5952: in a longer chat the rule above is far from the newest message, so the first request of a person's
+      // turn repeats it beside their words. It is in no later request, not in the transcript, and not for a platform message.
+      const lastSent = (index: number) => JSON.stringify(gateway.sent[index]?.at(-1)?.content ?? '')
+      expect(lastSent(from)).toContain('Draft a welcome email for new bread subscribers.')
+      expect(lastSent(from)).toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(JSON.stringify(gateway.sent[from + 1])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(await top.bearer(`/kortix/runtime/messages/${top.service.runtime()!.rootId}`).then((res) => res.text())).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      // apps/api marks what it wrote as synthetic. A message steered into a turn is judged by itself: the turn's own prompt says nothing about it.
+      const runtime = top.service.runtime()!
+      const noted = (index: number) => JSON.stringify(gateway.sent[index]).includes(DISPATCH_TURN_NOTE.slice(0, 60))
+      const turn = async (opens: { text: string; synthetic?: boolean }, steers: { text: string; synthetic?: boolean }) => {
+        const at = gateway.sent.length
+        gateway.script([{ tool: 'bash', args: { command: 'sleep 0.3' } }, { text: 'Noted.' }])
+        expect((await prompt(top, runtime.rootId, { parts: [{ type: 'text', ...opens }] })).status).toBe(204)
+        await waitFor(() => gateway.sent.length > at)
+        expect(await runtime.steer({ messageID: siblingId(runtime.activeTurnMessageId()!, 'z'), files: [], ...steers })).toBe('steered')
+        await waitFor(() => runtime.idle())
+        return [noted(at), noted(at + 1)]
+      }
+      const person = { text: 'Now draft one for cake subscribers.' }
+      const platform = { text: 'The person approved that call. Run exactly the same call again now.', synthetic: true }
+      expect(await turn(person, platform)).toEqual([true, false])
+      expect(await turn(platform, person)).toEqual([false, true])
+      expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
+
+      // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".
+      // An agent made since the last turn is on the list at once.
+      agents.push({ name: 'translator', description: 'Translates into French.' })
+      from = gateway.sent.length
+      gateway.script([TASK({ description: 'Renewal email', prompt: 'Draft a renewal email.', subagent_type: 'writer', session: 'same' }), { text: 'The writer has it.' }])
+      await promptAndSettle(top, 'Draft a renewal email.')
+      expect(creates.at(-1)).toMatchObject({ agent_name: 'writer', initial_prompt: 'Draft a renewal email.' })
+      expect(systemSent(gateway.sent[from] ?? [])).toContain('- translator: Translates into French.')
+
+      // A session My Kortix started does its one task itself: no roster, and the tool text every agent gets.
+      const child = await boot({ script: [{ text: 'done' }], env: { ...env, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.instructions': 'You check one thing.' }) } })
+      from = gateway.sent.length
+      await promptAndSettle(child, 'check it')
+      expect(systemSent(gateway.sent[from] ?? [])).not.toContain('## Agents you can hand work to')
+      expect(JSON.stringify(gateway.sent[from])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(gateway.toolDescriptions[from]?.agent).toContain('When in doubt, do not spawn')
     } finally {
       server.stop(true)
     }
@@ -4187,7 +4332,7 @@ describe('pi compaction', () => {
     return { seen, hooks }
   }
 
-  test("a turn's end carries the text of its last assistant message: a chat thread the agent did not answer gets it", async () => {
+  test("a turn's end carries the text of its last assistant message", async () => {
     const { seen, hooks } = compactionRelays()
     const r = await boot({ script: [{ tool: 'bash', args: { command: 'echo working' } }, { text: 'The deploy is green.' }], hooks })
     await promptAndSettle(r, 'is the deploy green?')

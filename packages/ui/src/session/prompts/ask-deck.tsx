@@ -23,11 +23,12 @@
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, KeyIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { CheckIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
+import { timeAgo } from '../../internal/lib/relative-time';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
@@ -41,7 +42,7 @@ import type { PermissionRequest, QuestionRequest } from '../../internal/session-
 import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
-import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
+import { SessionAccessNotice, SessionGrantNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
 
 const WorkPreview = lazy(async () => ({
@@ -60,15 +61,6 @@ interface Staged {
   verdict: Verdict;
   answers?: string[][];
   timer: ReturnType<typeof setTimeout>;
-}
-
-function relativeTime(iso: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
 }
 
 export function AskDeck({
@@ -305,6 +297,7 @@ function AskCard({
   link: string | null;
 }) {
   const t = useTranslations('hardcodedUi.askDeck');
+  const locale = useLocale();
   const tCommon = useTranslations('common');
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
@@ -415,26 +408,7 @@ function AskCard({
             onDecide={(_ask, decision) => onDecide(decision === 'allow' ? 'yes' : 'no')}
           />
         ) : grant ? (
-          // Standing access a person or an agent asked for: Approve grants it with your own authority.
-          <div className="bg-background border-border flex w-full flex-col gap-3 rounded-xl border p-4">
-            <div className="flex items-start gap-2">
-              <KeyIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <div className="flex min-w-0 flex-col gap-1">
-                <p className="text-foreground text-sm font-medium">{ask.title}</p>
-                {grant.reason ? <p className="text-muted-foreground text-sm">{grant.reason}</p> : null}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => onDecide('no')}>
-                {t('deny')}
-                <Kbd className="ml-1">N</Kbd>
-              </Button>
-              <Button onClick={() => onDecide('yes')}>
-                {t('approve')}
-                <Kbd className="ml-1">Y</Kbd>
-              </Button>
-            </div>
-          </div>
+          <SessionGrantNotice ask={ask} shortcuts onDecide={(decision) => onDecide(decision === 'allow' ? 'yes' : 'no')} />
         ) : null}
       </div>
       <div className="bg-background border-border text-muted-foreground flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-xs">
@@ -454,7 +428,7 @@ function AskCard({
             {ask.session_title}
           </button>
         ) : null}
-        <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
+        <span className="shrink-0">{t('askedAgo', { time: timeAgo(ask.asked_at, locale) })}</span>
         {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
         {/* A question's own Skip lets the agent decide: this one only moves the card back. */}
         {link ? <CopyButton code={link} label={t('copyLink')} size="sm" hintSide="top" className="text-muted-foreground ml-auto" /> : null}
