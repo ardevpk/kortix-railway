@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from '../../i18n';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -17,7 +18,7 @@ import type { ComponentType, ReactNode, Dispatch, SetStateAction, MutableRefObje
 import { createPortal } from 'react-dom';
 import type { FileContent } from './file-source';
 import { ViewSwitch } from './view-switch';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 interface FileHeaderProps {
   showHeader: boolean;
@@ -90,6 +91,7 @@ export function FileHeader({
   tI18nHardcoded,
   tHardcodedUi,
 }: FileHeaderProps) {
+  const tWhy = useTranslations('fileActions.why');
   const status = (
     <>
       {/* Edit state indicator */}
@@ -220,15 +222,21 @@ export function FileHeader({
         {/* Additional header actions from parent */}
         {headerActions}
 
+        <Hint
+          side="bottom"
+          label={tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
+          disabledReason={!fileContent && !blobUrl && !rawBlob ? tWhy('nothingToDownload') : null}
+        >
         <Button
           variant="outline"
           onClick={handleDownload}
           disabled={!fileContent && !blobUrl && !rawBlob}
           aria-label={tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         >
-          <Download />
+          <DownloadIcon />
           {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
         </Button>
+        </Hint>
       </div>
     </div>
   );
