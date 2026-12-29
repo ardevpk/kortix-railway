@@ -8,6 +8,7 @@ import { useRef, useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { uiRoutes } from '../../lib/routes';
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../primitives/context-menu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
@@ -18,37 +19,13 @@ import { UiLink } from '../../providers/ui-provider';
 import { CloseAction, SubagentActions, SubagentBody, SubagentMessageBox, useSubagent } from '../../session/agents/subagent-dialog-content';
 import { ChatQueueLines } from '../../session/composer/chat-queue-lines';
 import { projectQueueRows } from '../../session/composer/queue-projection';
-import type { ReviewItem } from './types';
-
-/**
- * What the person has on screen, for the agent only (the chat hides the block).
- * A change it makes comes back as the next version of the same review.
- */
-export function reviewContext(item: ReviewItem): string {
-  const work = item.kind === 'output' ? item.detail.work : undefined;
-  // `<` is escaped: a title cannot end the block early.
-  const fields = JSON.stringify({ review_item_id: item.id, title: item.title, revision: work?.revision }).replace(/</g, '\\u003c');
-  const open = item.status === 'needs_you' || item.status === 'waiting';
-  return [
-    '<kortix_system type="session-context" source="kortix-review">',
-    'The person wrote this message while looking at this submitted work in Review. It is a message, not a review decision: it approves nothing.',
-    fields,
-    ...(work && open
-      ? [`If it asks for a change, return the revised files to this review: submit with review_item_id ${item.id} and expected_revision ${work.revision}.`]
-      : []),
-    '</kortix_system>',
-  ].join('\n');
-}
-
-/** What the chat beside `item` needs of it. */
-export const chatAbout = (item: ReviewItem) => ({ agent: item.agent, about: reviewContext(item) });
 
 /**
  * The conversation the work came from, beside the work: live, and answered from
  * here. It is read from the API (`SessionPeek`), so opening a review wakes no
  * computer, and it can stand over the page that shows the same session.
  */
-export function ReviewChat({ projectId, sessionId, agent: agentSlug, about, onClose, onHide, onLeave }: {
+export function ReviewChat({ projectId, sessionId, agent: agentSlug, about, onClose, onHide, onLeave, barClassName }: {
   projectId: string;
   sessionId: string;
   /** The agent of the session. */
@@ -61,6 +38,8 @@ export function ReviewChat({ projectId, sessionId, agent: agentSlug, about, onCl
   onHide?: () => void;
   /** The person opens the session's page. */
   onLeave?: () => void;
+  /** The bar's height, where the bar beside it has another one: their rules meet. */
+  barClassName?: string;
 }) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const tSub = useTranslations('multiAgent.subagent');
@@ -104,7 +83,7 @@ export function ReviewChat({ projectId, sessionId, agent: agentSlug, about, onCl
     <section ref={column} aria-label={t('chatWith', { agent })} data-testid="review-chat" className="flex h-full min-h-0 min-w-0 flex-col">
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b ps-2 pe-2">
+          <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b ps-2 pe-2', barClassName)}>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="min-w-0">

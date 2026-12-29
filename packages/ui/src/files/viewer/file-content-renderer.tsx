@@ -1,11 +1,10 @@
 'use client';
 
+import { imagePathProps } from '../../lib/image-path';
 import { useTranslations } from '../../i18n';
 
 import { ErrorBoundary } from '../../primitives/error-boundary';
 import { CodeEditor } from '../editor/lazy-code-editor';
-import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
-import { MarkdownDoc } from '../../markdown/doc-editor/markdown-doc';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -43,12 +42,15 @@ import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { type LastSaves, useFileContentState } from './use-file-content-state';
 import { type FileCaption, useFileCaption } from '../../internal/stores/file-preview-store';
-import { Download } from '../../internal/icons/download';
+import { DownloadIcon } from '../../icons/download';
 
 // ---------------------------------------------------------------------------
 // Lazy-load heavy renderers to keep initial bundle small
 // ---------------------------------------------------------------------------
 
+
+const MarkdownDoc = lazy(() => import('../../markdown/doc-editor/markdown-doc').then((m) => ({ default: m.MarkdownDoc })));
+const MarkdownWithFrontmatter = lazy(() => import('../../markdown/markdown-frontmatter').then((m) => ({ default: m.MarkdownWithFrontmatter })));
 const PdfRenderer = lazy(() =>
   import('../renderers/pdf/pdf-renderer').then((m) => ({ default: m.PdfRenderer })),
 );
@@ -430,7 +432,7 @@ function SingleFileRenderer({
 
       {/* Content area — readOnly uses overflow-auto so the read-only editor
           (which renders at auto height) can scroll within the fixed-size parent. */}
-      <div className={cn('flex-1', readOnly ? 'overflow-auto' : 'overflow-hidden')}>
+      <div {...imagePathProps(filePath)} className={cn('flex-1', readOnly ? 'overflow-auto' : 'overflow-hidden')}>
         <ErrorBoundary
           fallback={() => (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
@@ -446,7 +448,7 @@ function SingleFileRenderer({
                 {filePath}
               </p>
               <Button variant="outline" onClick={handleDownload}>
-                <Download className="mr-1.5 h-3.5 w-3.5" />
+                <DownloadIcon className="mr-1.5 h-3.5 w-3.5" />
                 {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
               </Button>
             </div>
@@ -725,7 +727,7 @@ function SingleFileRenderer({
                   )}
                 </p>
                 <Button variant="outline" onClick={handleDownload}>
-                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  <DownloadIcon className="mr-1.5 h-3.5 w-3.5" />
                   {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
                 </Button>
               </div>
@@ -774,11 +776,13 @@ function SingleFileRenderer({
                   />
                 ) : isMarkdownPreview && isMarkdownFile && docMarkdown ? (
                   <div key={`${filePath}-${discardKey}`} className="h-full w-full overflow-auto">
-                    <MarkdownDoc
-                      value={hasUnsavedChanges ? latestContentRef.current : displayContent}
-                      documentPath={filePath}
-                      onChange={readOnly ? undefined : editMarkdown}
-                    />
+                    <Suspense fallback={<RendererFallback />}>
+                      <MarkdownDoc
+                        value={hasUnsavedChanges ? latestContentRef.current : displayContent}
+                        documentPath={filePath}
+                        onChange={readOnly ? undefined : editMarkdown}
+                      />
+                    </Suspense>
                   </div>
                 ) : isMarkdownPreview && isMarkdownFile ? (
                   // Markdown is prose, so it gets a measure. The markdown root
@@ -794,10 +798,12 @@ function SingleFileRenderer({
                   // stays full width and its scrollbar rides the panel edge.
                   <div key={filePath} className="h-full w-full overflow-auto p-6 pb-40">
                     <div className="mx-auto w-full max-w-2xl">
-                      <MarkdownWithFrontmatter
-                        content={hasUnsavedChanges ? latestContentRef.current : displayContent}
-                        documentPath={filePath}
-                      />
+                      <Suspense fallback={null}>
+                        <MarkdownWithFrontmatter
+                          content={hasUnsavedChanges ? latestContentRef.current : displayContent}
+                          documentPath={filePath}
+                        />
+                      </Suspense>
                     </div>
                   </div>
                 ) : (

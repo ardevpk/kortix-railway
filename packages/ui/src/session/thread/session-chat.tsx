@@ -72,6 +72,7 @@ import {
 } from '../../providers/ui-provider';
 import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
+import { TranscriptFloatContext } from './transcript-float';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
 import { createPortal } from 'react-dom';
 import {
@@ -110,6 +111,8 @@ import { useQueuedPromptEdit } from '../composer/queued-prompt-edit';
 import { createQueueUndoAction } from '../composer/queued-message-restore';
 import { CompactionMarker, CompactionSummaryBody } from '../turn/compaction-card';
 import { chatPlanAnchorId } from '../turn/plan-anchor';
+import { SessionNewLine, SessionNewLineContext, useSessionNewLine } from './session-new-line';
+import { usePublishSessionPlan } from '../turn/session-plan';
 import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnScrollContainerContext, TurnViewport } from '../turn/turn-viewport';
 import { PastedTextBody, PastedTextCopy, PastedTextMeta } from '../composer/pasted-text';
@@ -179,6 +182,8 @@ import {
 import { SESSION_TRANSCRIPT_CLASS, SessionBodyRow } from './session-body';
 import { SessionTip } from './session-tip';
 import type { AttachedFile, TrackedMention } from '../composer/session-chat-input';
+import { useOpensInPanel } from '../../files/viewer/over-page';
+import { postedSession } from '../../internal/stores/file-over-page-store';
 import { SessionContextModal } from './session-context-modal';
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import {
@@ -242,7 +247,8 @@ import { useChatSendStore } from '../../internal/stores/chat-send-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { useMessageJumpStore } from '../../internal/stores/message-jump-store';
 import { useOnboardingModeStore } from '../../internal/stores/onboarding-mode-store';
-import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
+import { SESSION_FILE_PARAM } from '../../files/actions/file-paths';
+import { openFileInSessionPanel, useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import {
   retryHeldSend,
   firstTurnPrompts,
@@ -781,6 +787,7 @@ function renderTranscriptTurnEntry(
 
   return (
     <Fragment key={renderKey}>
+      <SessionNewLine turnId={turn.id} />
       {switchesBefore ? (
         <ModelSwitchMarkers switches={switchesBefore} models={ctx.localModelList} className={turnGap} />
       ) : null}
@@ -991,6 +998,7 @@ export function SessionChat({
   const tQuestionPrompt = useTranslations('questionPrompt');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
+  const transcriptFloat = useContext(TranscriptFloatContext);
   const composerAutoFocus = useContext(ComposerAutoFocusContext);
   const transcriptRows = rowsContext !== null;
   const isMobile = useIsMobile();
@@ -1171,6 +1179,8 @@ export function SessionChat({
   // runtime is connected + healthy). We need it here too so the render logic
   // can tell "still booting" apart from "genuinely gone".
   const runtimeReady = useRuntimeReady();
+  // In a right panel a link opens in that panel: this chat hands nothing over the page.
+  const inPanel = useOpensInPanel();
   // The model gate holds during boot too (KRTX-1667): a pre-ready send becomes a
   // durable inbox row nobody re-checks, so a Free plan's queued prompt died at the
   // gateway. The served catalog (`GET /model-picker`) answers before the boot
@@ -2912,6 +2922,7 @@ export function SessionChat({
    * inspections per frame for a long session.
    */
   const planInChat = usePlanInChat();
+  usePublishSessionPlan(sessionId, turns);
   const planAnchorId = useMemo(() => chatPlanAnchorId(turns, planInChat), [turns, planInChat]);
   const lastUserMessageId = useMemo(() => {
     if (!messages) return null;
@@ -5514,6 +5525,18 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
+  // A copied file link (`?file=<path>`): the file opens beside the chat once the panel is there, then the URL is the
+  // session's own again.
+  const linkedFile = readOnly ? null : (searchParams?.get(SESSION_FILE_PARAM) ?? null);
+  const panelSessionId = useSessionBrowserStore((s) => s.activeSessionId);
+  useEffect(() => {
+    if (!linkedFile || !panelSessionId) return;
+    openFileInSessionPanel(panelSessionId, linkedFile);
+    const params = new URLSearchParams(searchParams?.toString());
+    params.delete(SESSION_FILE_PARAM);
+    const qs = params.toString();
+    shallowNavigate(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+  }, [linkedFile, panelSessionId, searchParams, pathname, shallowNavigate]);
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5551,6 +5574,8 @@ export function SessionChat({
   useEffect(() => {
     linkTurnsRef.current = turns;
   }, [turns]);
+  const turnStarts = useMemo(() => turns.map((turn) => ({ id: turn.id, at: Date.parse(turn.user?.created_at ?? turn.assistant[0]?.created_at ?? '') || 0 })), [turns]);
+  const newLineTurn = useSessionNewLine(sessionId, turnStarts, !isDataLoading);
   const jumpedLinkRef = useRef<string | null>(null);
   useEffect(() => {
     if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0 || !allTurnsRendered) return;
@@ -5723,6 +5748,7 @@ export function SessionChat({
           shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
         )}
         data-testid="session-chat"
+        {...postedSession(inPanel ? undefined : projectSessionId)}
       >
         {/* Cmd+P drains the whole history before the print dialog opens. On a
             long session that is a visible pause, and a keystroke that appears
@@ -5829,6 +5855,7 @@ export function SessionChat({
             <div ref={chatAreaRef} className="relative z-10 min-h-0 flex-1">
               <div
                 ref={scrollContainerCallbackRef}
+                data-reopen-scroll={`chat:${sessionId}`}
                 className={cn(
                   // overflow-anchor:none — this scroll area does ALL of its own
                   // anchoring (useAutoScroll's follow at the end, and the
@@ -5997,6 +6024,7 @@ export function SessionChat({
                               className={cn('mt-0', turns.length > 0 && 'mb-2.5')}
                             />
                           )}
+                        <SessionNewLineContext.Provider value={newLineTurn}>
                         <AgentsWorkingContext.Provider value={workingAgents}>
                         <AgentHandlesContext.Provider value={agentHandles}>
                         <ParkedAnswersContext.Provider value={parkedAnswers}>
@@ -6090,6 +6118,7 @@ export function SessionChat({
                         </ParkedAnswersContext.Provider>
                         </AgentHandlesContext.Provider>
                         </AgentsWorkingContext.Provider>
+                        </SessionNewLineContext.Provider>
                         {modelSwitches.atEnd.length > 0 && (
                           <ModelSwitchMarkers
                             switches={modelSwitches.atEnd}
@@ -6225,6 +6254,8 @@ export function SessionChat({
                         messages-only thread waits in the agent's answer row. */}
                     {showFallbackBusyRow && fallbackBusyRowTurnId === null && <AgentBusyRow working={!working.pendingDelivery} />}
                   </div>
+                  {/* The last words clear what floats over the end (`TranscriptFloatContext`). */}
+                  {transcriptFloat ? <div aria-hidden className="h-6" /> : null}
                   {/* The room under the last turn (`roomUnderSent`, written by
                       use-auto-scroll.ts): one page under a message sent from here,
                       else the bottom gap. A turn start or end never changes it.
@@ -6265,13 +6296,14 @@ export function SessionChat({
                 />
               )}
 
-              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+              <div className={cn('pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-2', transcriptFloat ? 'bottom-2' : 'bottom-4')}>
                 <ScrollToLatestChevron
                   chevron={chevron}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}
                 />
+                {transcriptFloat}
               </div>
             </div>
           )}
@@ -6286,7 +6318,8 @@ export function SessionChat({
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
-                <div className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
+                // `data-offline-line`: a host with a banner of its own hides this line (apps/web, globals.css).
+                <div data-offline-line="" className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
                   <p role="status" aria-live="polite" className="text-muted-foreground text-xs">
                     {tQueue('offlineReconnecting')}
                   </p>
