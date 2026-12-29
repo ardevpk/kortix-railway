@@ -1,20 +1,86 @@
-Faster agent settings and session lists
-
-Faster agent settings and session lists
+Live tools beside your session, faster pages, and mobile artifact previews
 
 ### New
-- No new features in this release.
+
+- Open a working session live beside the agent's messages. (#15237)
+- Open and pin the terminal or browser from an agent reply. (#15239)
+- Find pages and agents from the command palette in either layout. (#15250)
+- Open a session's previews and files from its header on mobile. (#15257)
+- Open previews and their actions from the Artifacts Library on mobile. (#15259)
+- Preview PDFs in the Android artifact viewer. (#15264)
+- Share a Review link for an ask. (#14587)
+- See linked sessions in the computer app. The agent's notifications no longer appear there. (#15166)
+- Right-click an image in a session to copy or save it. (#15251)
+- Open sessions consistently and access sidebar actions on hover. (#15248)
+- Dismiss smaller promo cards one at a time. (#15244)
 
 ### Improved
-- Agent settings loads less JavaScript when you open it. (#15144)
-- Overlapping workspace session-list requests share their reads, reducing duplicate API work. (#15143)
-- Turn streaming reads the sandbox and session together, avoiding a separate database query per frame. (#15147)
+
+- The home page loads less JavaScript. (#15211)
+- Public pages load less JavaScript by leaving out app-only providers. (#15187)
+- Sessions open faster from the sidebar. (#14786)
+- The agent grid, agent settings, and direct agent sessions load less JavaScript. (#15210, #15144, #15228)
+- The home page defers email validation data and inactive walkthrough panels. (#15221)
+- Trigger names are consistent across the app. Goals no longer appear as a standalone entry. (#15167)
+- Needs you can name agents without waiting for a repository refresh. (#15155)
+- Concurrent session lists and folder checks share duplicate reads. (#15143, #15223)
+- Session detail and streaming reads make fewer database queries. (#15153, #15147)
+- The gateway skips a ChatGPT login that refused a model while another login can serve it. (#15150)
+- Stopped workflow runners check for updates less often. (#15151)
+- `kortix config pull` stays within its read budget when a timer wakes early. (#15269)
 
 ### Fixed
-- The gateway remembers refused ChatGPT logins without hashing credentials. (#15141)
+
+- Your message stays visible when you reopen a running session. (#15224)
+- Sessions acknowledge the first prompt while they start and show ongoing work between visible steps. (#15160, #15164)
+- The composer returns to Send as soon as a quick turn ends. (#15184)
+- A prompt sent while a turn is running stays queued. The runtime keeps the prompt's identity across delivery. (#15181, #15178)
+- Change requests appear in Needs you when the agent opens them. Their cards step aside when you continue the session. (#15241, #15243)
+- Change requests open on the video they produced and appear on the agent page. (#15240)
+- Review shows the files proposed by a held config change. You can resolve config conflicts there without treating an in-progress merge as an error. (#15205, #15189)
+- A shared Markdown file opens in the document viewer from another session. Pasting several files stops when you switch sessions. (#15174, #15186)
+- Mobile drawer pages open on the first tap, and the session stays in place while you scroll. (#15214, #15215)
+- Accepting a mobile invite opens the invited workspace. (#15225)
+- Relative artifact links in a mobile session open the viewer. Android avoids opening previews that would stay blank. (#15261, #15266)
+- The desktop app stays open when its output closes. (#15208)
+- The new-agent window shows one Access menu and opens it below its row. (#15246)
+- The home page works in browsers without `scrollTo` and keeps keyboard focus on its tabs. (#15182, #15231)
+- The booking page ends after the agenda and form. (#15191)
+- A refused subscription selection no longer raises an unhandled error. (#15194)
+- Image-provider failures stay compact. Retrying an image edit clears the old error when the file path is written differently. (#15185, #15213)
+- Setup recovers missing provider and sandbox templates and retries CPU placement refusals. (#15200, #15196, #15198)
+- Linking a computer can finish its wait. My Kortix setup can be read without compiling its agent. (#15183, #15227)
+- Usage reads retry transient phone-related failures. Usage can settle after a Kortix account is deleted. (#15180, #15163)
+- Artifact listing avoids a filesystem check for every file. (#15203)
+- Runtime startup names missing gateway settings. (#15236)
 
 ### Security
-- No separate security changes in this release.
+
+- Production desktop builds require working signing credentials. (#15047)
+- Deployment credentials are limited to deployment refs. (#15050)
+- Checkout validates success URLs. (#15242)
+- Updated `node-forge` in both release lockfiles. (#15268)
 
 ### Internal
-- Set the development version target to 0.18.30 after 0.18.29. (e026e01)
+
+- Regression tests cover Markdown preview and raw-source choices in the document viewer. (#15271)
+- The API reports whether its database limits are active. It measures journal token lookup and write waits. (#15159, #15158)
+- Database drift checks exclude runtime storage. (#15265)
+- Config version hashing and analytics staff lookups have bounded work. (#15177, #15197)
+- Session reads bound workspace freshness waits. (#15192, #15201)
+- The gateway records refused logins without hashing credentials. (#15141)
+- Disconnected branch cleanup waits for the right conditions, including when credentials are unavailable. Fixture remotes are excluded. (#15179, #15218, #15212)
+- Session cleanup defers stops that the provider throttles. Deleted-session delivery is classified as expected. (#15232, #15176)
+- Archive, config listing, secret listing, and content reads report where they spend time. (#15195, #15202, #15255, #15256)
+- Retryable request deadlines and permission refusals no longer generate excess error noise. (#15206, #15238)
+- Outage logs exclude inactive telemetry. Browser error reporting ignores a broken `createEvent` wrapper injected into the page. (#15258, #15204)
+- The public load check runs nightly and compares identical builds correctly. (#15157)
+- App verification shares its gates and activation reports. A failed process read remains unknown. (#15209, #15207)
+- Web release requests, OS theme subscriptions, download rows, and App trigger facts each have one implementation. (#15233, #15226)
+- Document blocks, deck fields, and slide frames each have one owner. Four scroll stories share one camera helper. (#15234, #15245)
+- Test-only classes stay out of the shipped stylesheet. UI tests no longer pin primitive CSS class names. (#15193, #15162)
+- Onboarding and first-prompt regression tests check rendered behavior. The managed Git journey also runs on instances without managed Git. (#15161, #15175, #15267, #15171)
+- CLI, terminal UI, and agent-tunnel tests finish faster without dropping coverage. (#15156, #15220, #15249)
+- The README introduces Kortix CompanyOS by name. (#15216)
+- Enabled an experiment for the first session after signup. (#15263)
+- Advanced the development version to 0.18.30. (`e026e01`)
