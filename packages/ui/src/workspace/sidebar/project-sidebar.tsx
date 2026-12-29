@@ -29,7 +29,6 @@ import { NewAgentButton } from '../bots/agents-section';
 import { KortixLogo } from '../../primitives/kortix-logo';
 import { ALL_SIDEBAR_BOTS, ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
-import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
 import { AgentSwitcher } from './agent-switcher';
@@ -53,7 +52,7 @@ import {
   NavigationArrowIcon,
   PlusIcon,
 } from '@phosphor-icons/react';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link, useUiHostConfig, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { NeedsYouSection } from '../bots/bot-rail-panel';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
@@ -272,7 +271,6 @@ export function ProjectSidebar({
           sidebar mode, so opening Customize draws its rows at once instead of a
           skeleton that only the settings page could end. */}
       {settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
-      <CustomizeSidebarModal projectId={projectId} />
       {railed ? (
         <RailedProjectSidebar
           projectId={projectId}
@@ -793,7 +791,8 @@ function RailedProjectSidebar({
   const kortixBot = kortixBotFlag.enabled === true;
   // Beside the icon rail (`sidebar_rail`), the sidebar holds the Review list on the Review page, never the sessions.
   const onReview = !agentRail && !!reviewPath && pathname === reviewPath;
-  const showingPage: RailPanelPage | 'review' | null =
+  const { standaloneGoalsEnabled } = useUiHostConfig();
+  const activePage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')
         ? 'review'
@@ -801,6 +800,7 @@ function RailedProjectSidebar({
         ? isRailPanelPage(peekSection) ? peekSection : null
         : railPanelPageOf(projectId, pathname)
       : null;
+  const showingPage = activePage === 'goals' && !standaloneGoalsEnabled ? null : activePage;
   const pageLabel =
     showingPage === 'review' ? t('review') : showingPage === 'bots'
       ? t('iconRail.bot')

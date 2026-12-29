@@ -5,18 +5,19 @@
  *
  * The bytes go to a cache file (the iOS native viewer, Share and Download read
  * it), and, by viewer, to the file's text or a base64 data URL. A file over
- * `OUTPUT_PREVIEW_MAX_BYTES` keeps the cache file only: the sheet offers Share
+ * `outputPreviewMaxBytes` keeps the cache file only: the sheet offers Share
  * and Download. A head commit's file never changes, so a loaded file stays
  * fresh until it leaves the cache (1 min after its sheet closes).
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
 
 import { blobToDataURL } from '@/lib/files/hooks';
+import { projectKeys } from '@/lib/projects/hooks';
 import {
-  OUTPUT_PREVIEW_MAX_BYTES,
+  outputPreviewMaxBytes,
   outputViewerInput,
   outputViewerKind,
   splitOutputPath,
@@ -52,7 +53,7 @@ async function loadOutputFile(
   const kind = outputViewerKind(name, Platform.OS);
   const input = outputViewerInput(kind);
   const blob = await fetchWorkspaceFileRaw(projectId, path, ref, signal ? { signal } : undefined);
-  const tooLarge = blob.size > OUTPUT_PREVIEW_MAX_BYTES[input];
+  const tooLarge = blob.size > outputPreviewMaxBytes(input, Platform.OS);
   const dataUrl = await blobToDataURL(blob, path);
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const uri = cachePath(ref, path);
@@ -77,9 +78,16 @@ export function outputErrorStatus(error: unknown): number | undefined {
 }
 
 export function useChangeOutputFile(projectId: string, path: string | null, ref: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['review', 'change-output', projectId, ref, path],
-    queryFn: ({ signal }) => loadOutputFile(projectId, path!, ref, signal),
+    queryFn: ({ signal }) =>
+      loadOutputFile(projectId, path!, ref, signal).catch((error: unknown) => {
+        // A later write changed a held change: its diff, read again, names the new ref.
+        const crId = /^held:([^:]+):/.exec(ref)?.[1];
+        if (crId && outputErrorStatus(error) === 404) void queryClient.invalidateQueries({ queryKey: projectKeys.changeRequestDiff(projectId, crId) });
+        throw error;
+      }),
     enabled: !!projectId && !!path && !!ref,
     staleTime: Infinity,
     gcTime: 60_000,
