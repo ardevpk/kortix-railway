@@ -1,26 +1,25 @@
-An inbox that shows results, and Claude sessions that cost less
+Clearer signup, smoother file playback, and session reliability fixes
 
 ### New
-- The inbox shows what each session made. Open an artifact over the inbox, and filter by type, workspace or date from one menu. (#15337)
-- Step through everything a session made in one window, with search and full screen. (#15341)
-- Review outcomes are on by default. A workspace that turned them off stays off, and you can turn them off in Settings → Feature flags. (#15343)
-- The download page offers your own platform first, and one QR code opens the right store on any phone. (#15339)
-- Apps opens from the bottom bar of the sidebar in the new layout. (#15345)
+- Open the account form directly when signing up. (#15363)
+
 ### Improved
-- Claude models on Amazon Bedrock or your own Anthropic API key reuse the prompt cache after a step with several tool calls, so long sessions cost less. (#15346)
-- The desktop app runs on Electron 45, a supported version. (#15325)
-- An artifact page loads its chat and sharing only when you open them. (#15332)
-- A session's task list stands at the end of its response and shows five tasks at a time. (#15340)
-- Messages between agents stay collapsed until you open them. (#15349)
+- Check tool files in parallel when merging or saving configuration. (#15353)
+- Play Drive videos while they load, with an option to open them in Drive. (#15357)
+
 ### Fixed
-- An agent can undo a change it was allowed to save directly, without a change request. (#15350)
-- The Review tab in Artifacts shows everything agent sessions made, not only what they submitted for review. (#15344)
-- When the Agents list fails to load, it says so and tries again after a pause. Before, it kept loading without end. (#15348)
-- Reading a workspace's files recovers when the server's cache disk is full. (#15308)
-- Deleting a session finishes when its computer is already gone, and never picks up a computer that arrives late. (#15333, #15334)
-- Branch cleanup waits and tries again when Git refuses the credentials. (#15326)
+- Renew sandbox egress trust during long sessions. (#15355)
+- Show titles for very long command lines immediately on mobile. (#15361)
+- Open session Preview without a blank wait. (#15358)
+- Show that a configuration merge is still running after 25 seconds. (#15364)
+- Reject invalid connector draft slugs. (#15365)
+- Use one project-file name in Drive and sessions, and make its path open correctly. (#15354)
+- Fail over when an upstream model provider returns HTTP 424. (#15371)
+
+### Security
+- Updated dependencies to address published security advisories. (#15375)
+
 ### Internal
-- Published advisories in `tar`, `minimatch` and `ua-parser-js` are fixed, and release tests no longer depend on runner speed. (#15351, #15309)
-- Model usage attribution reads the ledger once per turn. (#15304)
-- An App deploy stops its heartbeat when it is done, and failed log delivery is reported at most once a minute. (#15314, #15342)
-- Theme, admin and debug screens share their code. (#15336, #15338)
+- Relay bounded daemon-stop evidence from sandboxes. (#15367)
+- Attribute manifest database reads in API telemetry. (#15372)
+- Advance the development version target to 0.18.34. (fd6e7c0)
